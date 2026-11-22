@@ -4,6 +4,7 @@ import type { CategoryPath, EmailRecord } from "../types";
 import { allPaths, classify, inputFromRecord } from "../classify/engine";
 import { assignPaths } from "../store/records";
 import { swatch } from "./charts";
+import { closeOnLock } from "./lockGuard";
 
 /** Choose by hand where one email sits. Every placement of every category is listed. */
 export class CategoryPickerModal extends Modal {
@@ -15,6 +16,7 @@ export class CategoryPickerModal extends Modal {
 	}
 
 	onOpen(): void {
+		closeOnLock(this, this.plugin);
 		this.titleEl.setText("Categories for this email");
 		const { contentEl } = this;
 		contentEl.createDiv({ cls: "ett-muted", text: this.record.subject ?? this.record.from });

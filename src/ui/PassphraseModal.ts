@@ -6,7 +6,7 @@ import { App, Modal, Setting, type ButtonComponent } from "obsidian";
  */
 export type PassphraseMode = "set" | "unlock" | "recovery" | "confirm";
 
-const MIN_LENGTH = 12;
+export const MIN_LENGTH = 12;
 
 export interface PassphraseOptions {
 	/** Button text in "set" and "confirm" mode, e.g. "Turn on encryption" or "Change passphrase". */

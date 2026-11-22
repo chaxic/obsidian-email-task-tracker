@@ -99,9 +99,6 @@ export interface TrackerSettings {
 	storeSubject: boolean;
 	keywordCount: number;
 	gmailLinks: boolean;
-	/** Folder outside the vault to watch for .eml/.msg files; empty = off. */
-	dropFolder: string;
-	deleteAfterImport: boolean;
 	/** Show what a drop contained (file names, types, sizes; never content). */
 	dropDiagnostics: boolean;
 	dashboardPanels: PanelConfig[];
@@ -124,8 +121,6 @@ export const DEFAULT_SETTINGS: TrackerSettings = {
 	storeSubject: true,
 	keywordCount: 15,
 	gmailLinks: false,
-	dropFolder: "",
-	deleteAfterImport: false,
 	dropDiagnostics: false,
 	dashboardPanels: DEFAULT_PANELS,
 	autoLockMinutes: 30,

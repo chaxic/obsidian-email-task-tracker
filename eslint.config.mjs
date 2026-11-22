@@ -15,6 +15,8 @@ export default defineConfig([
 		rules: {
 			// Product names keep their own capitalisation in UI text.
 			"obsidianmd/ui/sentence-case": ["warn", { brands: ["Obsidian", "Outlook", "Gmail"] }],
+			// The community directory review flags deprecated Obsidian APIs; catch them here first.
+			"@typescript-eslint/no-deprecated": "error",
 		},
 	},
 ]);

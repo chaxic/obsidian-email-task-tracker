@@ -1,6 +1,6 @@
 {
   "name": "obsidian-email-task-tracker",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "private": true,
   "description": "Obsidian plugin: drop emails in to sort them into categories and track activity. Stores references only, never email bodies or attachments.",
   "main": "main.js",

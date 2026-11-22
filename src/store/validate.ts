@@ -151,8 +151,6 @@ export function normalizeSettings(raw: unknown): TrackerSettings {
 		storeSubject: bool(d.storeSubject, DEFAULT_SETTINGS.storeSubject),
 		keywordCount: num(d.keywordCount, DEFAULT_SETTINGS.keywordCount, 50),
 		gmailLinks: bool(d.gmailLinks, DEFAULT_SETTINGS.gmailLinks),
-		dropFolder: str(d.dropFolder) ?? DEFAULT_SETTINGS.dropFolder,
-		deleteAfterImport: bool(d.deleteAfterImport, DEFAULT_SETTINGS.deleteAfterImport),
 		dropDiagnostics: bool(d.dropDiagnostics, DEFAULT_SETTINGS.dropDiagnostics),
 		dashboardPanels: normalizePanels(d.dashboardPanels),
 		autoLockMinutes: num(d.autoLockMinutes, DEFAULT_SETTINGS.autoLockMinutes, 24 * 60),

@@ -229,6 +229,7 @@ td.is-overdue .ett-due { border-color: var(--text-error); color: var(--text-erro
 	user-select: all; word-break: break-all;
 }
 .ett-recovery-input { font-family: var(--font-monospace); width: 100%; min-width: 280px; }
+.ett-find-query { font-family: var(--font-monospace); width: 100%; }
 .ett-confirm { margin: 10px 0; }
 .ett-link { display: inline-block; margin: 6px 0; font-size: var(--font-ui-small); }
 .ett-warning-text { color: var(--text-warning); }

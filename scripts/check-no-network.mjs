@@ -1,4 +1,5 @@
-// Fails the build if the bundled plugin contains anything that can make a network request.
+// Privacy guard: fails the build if the bundled plugin contains anything that can make a
+// network request, touch the clipboard, or use the file system outside Obsidian's vault API.
 // It scans main.js after bundling, so third-party dependencies are covered too.
 import { readFileSync } from "fs";
 
@@ -20,6 +21,11 @@ const forbidden = [
 	[/\bnew\s+(?:Shared)?Worker\s*\(/, "Web Worker"],
 	[/\.src\s*=(?!=)/, "src assignment"],
 	[/\burl\s*\(\s*["']?(?:[a-z]+:)?\/\//i, "CSS url() to a remote host"],
+	// Clipboard: Windows clipboard history and sync can keep or upload anything copied.
+	[/\bnavigator\s*\.\s*clipboard\b/, "navigator.clipboard"],
+	[/execCommand\s*\(\s*["'](?:copy|cut|paste)["']/i, "document.execCommand copy/cut/paste"],
+	// File system: everything the plugin stores goes through Obsidian's vault adapter.
+	[/require\(\s*["'](node:)?(fs|fs\/promises|path|os)["']\s*\)/, "Node file system module"],
 ];
 
 // The only URL the plugin may contain: the optional, click-only Gmail search link.
@@ -40,7 +46,7 @@ for (const m of code.matchAll(/(?:https?|wss?|ftp):\/\/[^\s"'`)$]*/g)) {
 }
 
 if (problems.length) {
-	console.error("Network guard FAILED. The bundle contains:\n  " + problems.join("\n  "));
+	console.error("Privacy guard FAILED. The bundle contains:\n  " + problems.join("\n  "));
 	process.exit(1);
 }
-console.log(`Network guard passed (${(code.length / 1024).toFixed(0)} KB scanned).`);
+console.log(`Privacy guard passed (${(code.length / 1024).toFixed(0)} KB scanned).`);

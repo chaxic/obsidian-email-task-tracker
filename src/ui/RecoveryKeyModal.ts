@@ -1,4 +1,4 @@
-import { App, Modal, Notice, Setting } from "obsidian";
+import { App, Modal, Setting } from "obsidian";
 
 /** Shows a new recovery key once. It is never stored in readable form. */
 export class RecoveryKeyModal extends Modal {
@@ -12,12 +12,14 @@ export class RecoveryKeyModal extends Modal {
 		contentEl.createEl("p", {
 			text:
 				"If you forget your passphrase, this key unlocks your tracker and lets you set a new one. " +
-				"It's shown only now. Store it in a password manager or print it, and keep it away from this computer.",
+				"It's shown only now. Type it into your password manager or write it down, and keep it away from this computer.",
 		});
 		contentEl.createDiv({ cls: "ett-recovery-key", text: this.recoveryKey });
 		contentEl.createEl("p", {
 			cls: "ett-muted",
-			text: "Anyone with this key can unlock your tracker. If you lose both the key and your passphrase, the data can't be recovered.",
+			text:
+				"Anyone with this key can unlock your tracker. If you lose both the key and your passphrase, the data can't be recovered. " +
+				"Avoid copying it if Windows clipboard history or clipboard sync is on.",
 		});
 
 		let done!: import("obsidian").ButtonComponent;
@@ -28,21 +30,13 @@ export class RecoveryKeyModal extends Modal {
 			done.setDisabled(!box.checked);
 		});
 
-		new Setting(contentEl)
-			.addButton((b) =>
-				b.setButtonText("Copy").onClick(() => {
-					void navigator.clipboard
-						.writeText(this.recoveryKey)
-						.then(() => new Notice("Recovery key copied. Paste it into your password manager, then clear your clipboard."));
-				}),
-			)
-			.addButton((b) => {
-				done = b;
-				b.setButtonText("Done")
-					.setCta()
-					.setDisabled(true)
-					.onClick(() => this.close());
-			});
+		new Setting(contentEl).addButton((b) => {
+			done = b;
+			b.setButtonText("Done")
+				.setCta()
+				.setDisabled(true)
+				.onClick(() => this.close());
+		});
 	}
 
 	onClose(): void {

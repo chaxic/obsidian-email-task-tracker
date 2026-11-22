@@ -252,6 +252,44 @@ describe("damaged files", () => {
 	});
 });
 
+describe("plain copies when encryption is turned on", () => {
+	class FileWithCopies extends MemoryFile {
+		/** Whether the main file was already encrypted when plain copies were cleared. */
+		clearedAfter: boolean[] = [];
+		async clearPlainCopies() {
+			this.clearedAfter.push(JSON.parse(this.data!).encrypted === true);
+			return 1;
+		}
+	}
+
+	it("clears plain backups only after the encrypted file is saved", async () => {
+		const file = new FileWithCopies();
+		const store = new RecordStore(file);
+		await store.load();
+		await store.enableEncryption("correct horse battery staple");
+		expect(file.clearedAfter).toEqual([true]);
+	}, 60_000);
+
+	it("still turns encryption on if a copy can't be removed", async () => {
+		const file = new FileWithCopies();
+		file.clearPlainCopies = async () => {
+			throw new Error("busy");
+		};
+		const store = new RecordStore(file);
+		await store.load();
+		await expect(store.enableEncryption("correct horse battery staple")).resolves.toMatch(/^[0-9A-Z]{4}(-[0-9A-Z]{4}){7}$/);
+		expect(store.encrypted).toBe(true);
+	}, 60_000);
+
+	it("doesn't clear anything for plain saves", async () => {
+		const file = new FileWithCopies();
+		const store = new RecordStore(file);
+		await store.load();
+		await store.save();
+		expect(file.clearedAfter).toEqual([]);
+	});
+});
+
 describe("locking and confirming", () => {
 	async function encrypted() {
 		const file = new MemoryFile();

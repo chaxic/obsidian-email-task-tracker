@@ -29,6 +29,8 @@ export interface Persistence {
 	save(data: string): Promise<void>;
 	/** Copy the file aside before data in it is discarded. Returns where the copy went. */
 	backup?(): Promise<string | null>;
+	/** Delete unencrypted backup copies, once the data is safely encrypted. Returns how many went. */
+	clearPlainCopies?(): Promise<number>;
 }
 
 /** Something in the file couldn't be used. A copy of the original was kept first, if possible. */
@@ -233,13 +235,21 @@ export class RecordStore {
 		this.notify("records");
 	}
 
-	/** Turn encryption on. Returns the recovery key, which is shown once and never stored. */
+	/**
+	 * Turn encryption on. Plain backup copies are deleted once the encrypted file is saved,
+	 * so they don't outlive it. Returns the recovery key, which is shown once and never stored.
+	 */
 	async enableEncryption(passphrase: string): Promise<string> {
 		if (this.locked) throw new LockedError();
 		const recoveryKey = newRecoveryKey();
 		this.dataKey = await generateDataKey();
 		this.slots = [await makeSlot("passphrase", passphrase, this.dataKey), await makeSlot("recovery", recoveryKey, this.dataKey)];
 		await this.save();
+		try {
+			await this.persistence.clearPlainCopies?.();
+		} catch {
+			// Encryption is on regardless; a backup that couldn't be removed is left as it was.
+		}
 		return recoveryKey;
 	}
 

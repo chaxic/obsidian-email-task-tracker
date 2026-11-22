@@ -15,6 +15,7 @@ import { UNCATEGORIZED_COLOR, swatch } from "./charts";
 import { CategoryModal } from "./CategoryModal";
 import { CategoryPickerModal } from "./CategoryPickerModal";
 import { ConfirmModal } from "./ConfirmModal";
+import { FindEmailModal } from "./FindEmailModal";
 import { PANEL_TYPES, openPanelMenu, panelTitle, type PanelContext } from "./panels";
 import { confirmDeleteCategory, openCategoryMenu } from "./categoryActions";
 import { STATUS_LABEL, statusBadge, taskIcon } from "./icons";
@@ -628,10 +629,7 @@ export class DashboardView extends ItemView {
 				b.addEventListener("click", onClick);
 			};
 			act("filter", "Create filter from this email", () => new CategoryModal(this.plugin, { fromRecord: r }).open());
-			act("search", "Copy search for your mail app", () => {
-				const q = r.subject ? `from:${r.from} subject:"${r.subject.replace(/"/g, "")}"` : `from:${r.from}`;
-				void navigator.clipboard.writeText(q).then(() => new Notice("Search copied. Paste it into Outlook or Gmail search."));
-			});
+			act("search", "Find in your mail app", () => new FindEmailModal(this.plugin, r).open());
 			if (this.plugin.settings.gmailLinks && r.messageId) {
 				const id = r.messageId;
 				act("external-link", "Open in Gmail", () => {

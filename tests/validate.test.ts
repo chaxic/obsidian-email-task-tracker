@@ -7,11 +7,17 @@ describe("normalizeSettings", () => {
 	it("falls back to defaults for missing or malformed data", () => {
 		expect(normalizeSettings(undefined)).toEqual(DEFAULT_SETTINGS);
 		expect(normalizeSettings("nonsense")).toEqual(DEFAULT_SETTINGS);
-		const s = normalizeSettings({ storeSubject: "yes", keywordCount: 500, dropFolder: 3, autoLockMinutes: -5 });
+		const s = normalizeSettings({ storeSubject: "yes", keywordCount: 500, autoLockMinutes: -5 });
 		expect(s.storeSubject).toBe(DEFAULT_SETTINGS.storeSubject);
 		expect(s.keywordCount).toBe(50);
-		expect(s.dropFolder).toBe("");
 		expect(s.autoLockMinutes).toBe(0);
+	});
+
+	it("drops the removed drop-folder settings", () => {
+		const s = normalizeSettings({ dropFolder: "C:\Inbox", deleteAfterImport: true });
+		expect(s).toEqual(DEFAULT_SETTINGS);
+		expect(s).not.toHaveProperty("dropFolder");
+		expect(s).not.toHaveProperty("deleteAfterImport");
 	});
 
 	it("drops chart panels this version doesn't know, so the dashboard can't crash", () => {

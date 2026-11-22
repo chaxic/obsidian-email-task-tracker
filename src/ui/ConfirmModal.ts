@@ -7,6 +7,8 @@ export class ConfirmModal extends Modal {
 		private message: string,
 		private confirmText: string,
 		private onConfirm: () => void | Promise<void>,
+		/** Red button for actions that delete or are hard to undo; false gives a normal primary button. */
+		private destructive = true,
 	) {
 		super(app);
 	}
@@ -16,15 +18,14 @@ export class ConfirmModal extends Modal {
 		this.contentEl.createEl("p", { text: this.message });
 		new Setting(this.contentEl)
 			.addButton((b) => b.setButtonText("Cancel").onClick(() => this.close()))
-			.addButton((b) =>
-				b
-					.setButtonText(this.confirmText)
-					.setWarning()
-					.onClick(async () => {
-						this.close();
-						await this.onConfirm();
-					}),
-			);
+			.addButton((b) => {
+				b.setButtonText(this.confirmText).onClick(async () => {
+					this.close();
+					await this.onConfirm();
+				});
+				if (this.destructive) b.setDestructive();
+				else b.setCta();
+			});
 	}
 
 	onClose(): void {

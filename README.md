@@ -7,6 +7,8 @@ Drop emails into Obsidian and they're sorted into your own categories and child 
 The plugin stores only a short reference to each email, never its body or attachments, and can encrypt what it stores. It's desktop-only.
 
 ## Installation
+Requires Obsidian 1.13 or later (desktop).
+
 - **Community plugins:** in Obsidian, open *Settings → Community plugins → Browse*, search for **Email Task Tracker**, then install and enable it.
 - **Manual:** download `main.js`, `manifest.json` and `styles.css` from the [latest release](https://github.com/chaxic/obsidian-email-task-tracker/releases/latest) into `<vault>/.obsidian/plugins/email-task-tracker/`, then enable the plugin under *Settings → Community plugins*.
 
@@ -22,7 +24,7 @@ The plugin reads each email **in memory only** to sort it. It saves a small refe
 | Up to N single keywords (no numbers; configurable, 0 = none) | The original file |
 | Categories, and the task status phrases found in the email (e.g. "resolved") | |
 
-Categories, filters and records live in `.obsidian/plugins/email-task-tracker/records.json` in the vault. Preferences such as dashboard layout live in `data.json` next to it. Nothing else is written, except a CSV file when you export, and a `records.backup-….json` copy if `records.json` is ever found damaged (see *Security controls*). To find the original email, use **Copy search** on a row (paste it into Outlook or Gmail search), or turn on Gmail links.
+Categories, filters and records live in `.obsidian/plugins/email-task-tracker/records.json` in the vault. Preferences such as dashboard layout live in `data.json` next to it. Nothing else is written, except a CSV file when you export, and a `records.backup-….json` copy if `records.json` is ever found damaged (see *Security controls*). To find the original email, use **Find in your mail app** on a row. It shows search text for Outlook or Gmail, which you can select and copy yourself. Or turn on Gmail links.
 
 ### Encryption (optional)
 *Settings → Encryption → Turn on* encrypts `records.json`. Categories and filters are encrypted too, since they can contain sender addresses. Windows Explorer can still see and open the file, but its contents are unreadable ciphertext.
@@ -34,21 +36,23 @@ Categories, filters and records live in `.obsidian/plugins/email-task-tracker/re
 - **If encryption disappears, you're told.** If `records.json` turns up unencrypted or missing while encryption was on (for example, replaced by a sync conflict or an old backup), the plugin warns you instead of quietly saving plain text.
 - **If you lose both the passphrase and the recovery key, the data cannot be recovered.**
 - **CSV exports are plain text.** You're warned on export; delete them when done.
-- **Earlier plain copies aren't erased.** Turning encryption on doesn't remove unencrypted copies made before, such as in sync history, backups, or the old file's space on disk.
+- **Plain backup copies are removed.** Turning encryption on deletes unencrypted `records.backup-….json` files in the plugin folder. Copies elsewhere aren't erased, such as in sync history, other backups, or the old file's space on disk.
 
 The plugin works fully offline. It never connects to anything.
 
 ## Disclosures
 - **No network access and no telemetry.** The plugin never makes network requests or collects usage data.
-- **Files outside the vault.** If you set a drop folder, the plugin reads `.eml`/`.msg` files from that folder, and only that folder. With *Delete files after import* turned on (off by default), it **permanently deletes** each file there once the email is tracked.
+- **No file access outside the vault.** The plugin reads only the email files you drop in or pick, and writes only inside its plugin folder (plus CSV exports, in the vault root). It doesn't use Node's file system module.
 - **Email drops anywhere in Obsidian.** `.eml` and `.msg` files dropped anywhere in Obsidian, including pop-out windows, are imported by this plugin instead of being saved into the vault. Other files are left alone.
-- **Links and clipboard.** *Open in Gmail* (off by default) opens your browser, and *Copy search* and the recovery key's *Copy* button write to your clipboard. Each only happens when you click it.
-- **Desktop only.** Uses Node's file system access for the drop folder.
+- **No clipboard access.** The plugin never reads or writes the clipboard. Search text and the recovery key are shown for you to select or type yourself.
+- **Links.** *Open in Gmail* (off by default) opens your browser, only when you click it. It's the only thing that leaves Obsidian.
+- **Desktop only.**
 - **Storage and sync.** Without encryption, records are stored as plain text in the plugin folder. If Obsidian Sync (or another sync tool) includes plugin folders, `records.json` syncs with them. *Export to CSV* writes subjects and senders to a file in the vault root.
 - **Uninstalling deletes your records.** Removing the plugin deletes its folder, including `records.json`. Export to CSV first if you want to keep them.
 
 ### Security controls
-- **No network access.** `npm run build` scans the bundled `main.js` and fails if it finds `fetch`, `XMLHttpRequest`, `WebSocket`, `requestUrl`, workers, WebRTC, `src` assignments, remote CSS `url()`s, Node network modules, dynamic `import()` or unexpected URLs. This covers dependencies too.
+- **No network, clipboard or file system access.** `npm run build` scans the bundled `main.js` and fails if it finds `fetch`, `XMLHttpRequest`, `WebSocket`, `requestUrl`, workers, WebRTC, `src` assignments, remote CSS `url()`s, Node network or file system modules, clipboard access, dynamic `import()` or unexpected URLs. This covers dependencies too.
+- **Email details close when the tracker locks.** Dialogs that show an email's subject or sender, or your filters, close as soon as the tracker locks.
 - **HTML is never rendered.** It's converted to text with an inert `DOMParser` document, so tracking pixels and remote images never load.
 - **Stored data is validated.** Settings, categories and records are checked when loaded. Colours must be plain hex values, so an edited or synced file can't inject CSS that loads a remote resource. If `records.json` can't be read, or some entries are damaged, a `records.backup-….json` copy is kept and you're told, instead of the plugin failing to start.
 - **No accidental copies.** Email files dropped anywhere in Obsidian, pop-out windows included, are captured before the editor or file explorer can save them into the vault.
@@ -57,9 +61,8 @@ The plugin works fully offline. It never connects to anything.
 - **Recommended:** turn on BitLocker for the drive holding the vault, and keep the vault out of cloud sync, or exclude the plugin folder from it.
 
 ## Getting emails in
-- **Classic Outlook (Windows):** drag a message onto the dashboard drop zone, or anywhere in Obsidian. If nothing happens, turn on *Settings → Drop diagnostics*, try again, and note what it reports. Fallback: drag the message to a folder (Outlook saves a `.msg`), then drop that file in, or use the drop folder.
+- **Classic Outlook (Windows):** drag a message onto the dashboard drop zone, or anywhere in Obsidian. If nothing happens, turn on *Settings → Drop diagnostics*, try again, and note what it reports. Fallback: drag the message to a folder (Outlook saves a `.msg`), then drop that file in, or use *Import email files…*.
 - **Gmail (web):** open the email → ⋮ → *Download message* → drop the `.eml` file.
-- **Drop folder (optional):** set a folder **outside** the vault in settings. New `.eml`/`.msg` files there are imported automatically, and can be deleted afterwards.
 
 ## Filters
 Each category has a filter. Every section you fill in must match:

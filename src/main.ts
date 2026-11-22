@@ -1,9 +1,7 @@
-import { FileSystemAdapter, Notice, Plugin, normalizePath } from "obsidian";
-import { watch, type FSWatcher } from "fs";
-import { readdir, readFile, stat, unlink } from "fs/promises";
-import { join, resolve, sep } from "path";
+import { Notice, Plugin, normalizePath } from "obsidian";
 import type { Category, TaskStatus, TrackerSettings } from "./types";
 import { isObject, normalizeSettings } from "./store/validate";
+import { isEncryptedEnvelope } from "./store/crypto";
 import { isEmailFileName, parseEmail } from "./ingest/parse";
 import { classify, pathLabel } from "./classify/engine";
 import {
@@ -37,9 +35,6 @@ type ImportOutcome = "added" | "duplicate" | "failed";
 export default class EmailTrackerPlugin extends Plugin {
 	settings!: TrackerSettings;
 	store!: RecordStore;
-	private watcher: FSWatcher | null = null;
-	private scanTimer: number | null = null;
-	private seenInDropFolder = new Set<string>();
 	private lastActivity = Date.now();
 	private unlockPrompt: Promise<boolean> | null = null;
 	private watchedWindows = new WeakSet<Window>();
@@ -68,7 +63,6 @@ export default class EmailTrackerPlugin extends Plugin {
 		this.addCommand({ id: "open-dashboard", name: "Open dashboard", callback: () => void this.activateView() });
 		this.addCommand({ id: "import-files", name: "Import email files…", callback: () => this.pickFiles() });
 		this.addCommand({ id: "rerun-filters", name: "Re-run filters", callback: () => void this.rerunFilters() });
-		this.addCommand({ id: "scan-drop-folder", name: "Import from drop folder", callback: () => void this.scanDropFolder() });
 		this.addCommand({ id: "export-csv", name: "Export records to CSV", callback: () => void this.exportCsv() });
 		this.addCommand({ id: "purge", name: "Delete all records", callback: () => void this.confirmPurge() });
 		this.addCommand({
@@ -98,7 +92,6 @@ export default class EmailTrackerPlugin extends Plugin {
 		this.app.workspace.onLayoutReady(() => {
 			// Pop-outs restored with the layout opened before this plugin was listening.
 			this.app.workspace.iterateAllLeaves((leaf) => this.watchWindow(leaf.view.containerEl.win));
-			this.startDropFolderWatch();
 		});
 	}
 
@@ -147,10 +140,6 @@ export default class EmailTrackerPlugin extends Plugin {
 		);
 	}
 
-	onunload(): void {
-		this.stopDropFolderWatch();
-	}
-
 	pluginDir(): string {
 		return this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`;
 	}
@@ -178,6 +167,23 @@ export default class EmailTrackerPlugin extends Plugin {
 				await adapter.copy(source, copy);
 				return copy;
 			},
+			clearPlainCopies: async () => {
+				const { files } = await adapter.list(normalizePath(this.pluginDir()));
+				let removed = 0;
+				for (const file of files) {
+					if (!/(^|\/)records\.backup-\d+\.json$/.test(file)) continue;
+					let parsed: unknown = null;
+					try {
+						parsed = JSON.parse(await adapter.read(file));
+					} catch {
+						// Damaged or unreadable: it may still hold plain text, so it goes too.
+					}
+					if (isEncryptedEnvelope(parsed)) continue;
+					await adapter.remove(file);
+					removed++;
+				}
+				return removed;
+			},
 		};
 	}
 
@@ -185,6 +191,16 @@ export default class EmailTrackerPlugin extends Plugin {
 	async loadSettings(): Promise<unknown[]> {
 		const raw: unknown = await this.loadData();
 		this.settings = normalizeSettings(raw);
+		if (isObject(raw) && typeof raw.dropFolder === "string" && raw.dropFolder.trim()) {
+			// 0.4.0 removed the drop folder. Say so once, then forget the old path.
+			new Notice(
+				"Email Task Tracker: the drop folder was removed in 0.4.0, so the plugin no longer reads files outside the vault. " +
+					"Drag emails into Obsidian or use the \"Import email files\" command instead. Files in that folder were not touched.",
+				0,
+			);
+			// Legacy v1 categories still in data.json are saved by the migration in onload instead.
+			if (!Array.isArray(raw.categories) || !raw.categories.length) await this.saveData(this.settings);
+		}
 		const categories = isObject(raw) ? raw.categories : undefined;
 		return Array.isArray(categories) ? (categories as unknown[]) : [];
 	}
@@ -361,93 +377,6 @@ export default class EmailTrackerPlugin extends Plugin {
 		}
 	}
 
-	// ── Drop folder ─────────────────────────────────────────────────────────
-
-	/** Returns an error message if the folder can't be used, otherwise null. */
-	validateDropFolder(dir: string): string | null {
-		const adapter = this.app.vault.adapter;
-		if (!(adapter instanceof FileSystemAdapter)) return "Drop folders need the desktop app.";
-		const target = resolve(dir).toLowerCase() + sep;
-		const vault = resolve(adapter.getBasePath()).toLowerCase() + sep;
-		if (target.startsWith(vault)) return "Choose a folder outside the vault, so email files never sit inside it.";
-		return null;
-	}
-
-	startDropFolderWatch(): void {
-		this.stopDropFolderWatch();
-		const dir = this.settings.dropFolder.trim();
-		if (!dir) return;
-		const problem = this.validateDropFolder(dir);
-		if (problem) {
-			new Notice(`Email Task Tracker drop folder is off: ${problem}`);
-			return;
-		}
-		try {
-			this.watcher = watch(dir, () => {
-				if (this.scanTimer !== null) window.clearTimeout(this.scanTimer);
-				this.scanTimer = window.setTimeout(() => void this.scanDropFolder(true), 1500);
-			});
-			this.watcher.on("error", () => this.stopDropFolderWatch());
-		} catch {
-			new Notice("Couldn't watch the drop folder. Check that it exists.");
-			return;
-		}
-		void this.scanDropFolder(true);
-	}
-
-	stopDropFolderWatch(): void {
-		this.watcher?.close();
-		this.watcher = null;
-		if (this.scanTimer !== null) window.clearTimeout(this.scanTimer);
-		this.scanTimer = null;
-	}
-
-	async scanDropFolder(quietIfEmpty = false): Promise<void> {
-		const dir = this.settings.dropFolder.trim();
-		if (!dir) {
-			if (!quietIfEmpty) new Notice("Set a drop folder in the plugin settings first.");
-			return;
-		}
-		const problem = this.validateDropFolder(dir);
-		if (problem) {
-			new Notice(problem);
-			return;
-		}
-		let names: string[];
-		try {
-			names = (await readdir(dir)).filter(isEmailFileName);
-		} catch {
-			new Notice("Could not read the drop folder.");
-			return;
-		}
-		const fresh = names.filter((n) => !this.seenInDropFolder.has(n));
-		if (!fresh.length) {
-			if (!quietIfEmpty) new Notice("No new email files in the drop folder.");
-			return;
-		}
-		// Waits for unlock if needed; files stay where they are until then.
-		if (!(await this.ensureUnlocked())) return;
-		const items = fresh.map((name) => ({
-			name,
-			read: async () => {
-				const path = join(dir, name);
-				// Check the size first, so a huge file can't stall Obsidian while it loads.
-				if ((await stat(path)).size > MAX_EMAIL_BYTES) throw new RangeError("File too large");
-				const buf = await readFile(path);
-				return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
-			},
-		}));
-		const outcomes = await this.importItems(items);
-		for (let i = 0; i < fresh.length; i++) {
-			if (outcomes[i] === "failed") continue;
-			this.seenInDropFolder.add(fresh[i]);
-			if (this.settings.deleteAfterImport) {
-				await unlink(join(dir, fresh[i])).catch(() => new Notice(`Could not delete ${fresh[i]}`));
-				this.seenInDropFolder.delete(fresh[i]);
-			}
-		}
-	}
-
 	// ── Categories ──────────────────────────────────────────────────────────
 
 	/** Replace the whole category list in one step, then re-sort automatically placed records once. */
@@ -511,6 +440,7 @@ export default class EmailTrackerPlugin extends Plugin {
 			"Your tracker is encrypted, but the CSV file will be plain text in the vault root. Delete it when you're done with it.",
 			"Export",
 			write,
+			false,
 		).open();
 	}
 

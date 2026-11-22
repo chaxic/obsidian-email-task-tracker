@@ -11,5 +11,6 @@ Include what you found, how to reproduce it, and the plugin and Obsidian version
 This plugin handles email, so reports about any of these are especially welcome:
 - any way it could make a network request
 - store email content it shouldn't
-- read or delete files outside the drop folder
+- read, write or delete files outside the vault, other than the email files you give it
+- read or write the clipboard
 - weaken or get around the encryption of `records.json`

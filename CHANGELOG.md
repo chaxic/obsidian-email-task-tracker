@@ -2,6 +2,18 @@
 
 This project is in development. 0.x releases may include breaking changes to features, settings or the stored record format. Export your records to CSV before updating.
 
+## 0.4.0 — 2026-11-22
+
+Addresses every finding from the Obsidian community directory's automated review, and tightens privacy further.
+
+- **Requires Obsidian 1.13 or later.** Earlier Obsidian versions keep 0.3.2.
+- **Drop folder removed.** The plugin no longer reads or deletes files outside the vault and no longer uses Node's file system module. Import by dropping emails anywhere in Obsidian, or with *Import email files…*. If you had a drop folder set, you're told once; its files are untouched.
+- **No clipboard access.** *Copy search* is now *Find in your mail app*, which shows the search text for you to select. The recovery key no longer has a Copy button.
+- **Settings are searchable.** The settings tab uses Obsidian's declarative settings, so its options (and your category names) show up in Obsidian's settings search. Destructive buttons use the new destructive style.
+- **Plain backups are removed when you turn on encryption.** Unencrypted `records.backup-….json` copies in the plugin folder are deleted once the encrypted file is saved.
+- **Dialogs close when the tracker locks**, so an email's subject, sender or your filters don't stay on screen after auto-lock.
+- The build's privacy guard now also fails on clipboard access and Node file system modules, and lint fails on deprecated Obsidian APIs.
+
 ## 0.3.2 — 2026-11-04
 
 - Requires Obsidian 1.7.2 or later. 0.3.1 claimed 1.5.0, but it already relied on an API added in 1.7.2.

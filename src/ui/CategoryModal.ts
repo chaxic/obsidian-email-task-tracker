@@ -18,6 +18,7 @@ import { tokenize } from "../ingest/keywords";
 import { CATEGORY_COLORS, OTHER_COLOR, swatch } from "./charts";
 import { confirmDeleteCategory } from "./categoryActions";
 import { taskIcon } from "./icons";
+import { closeOnLock } from "./lockGuard";
 
 type ListKey = "anyOf" | "allOf" | "noneOf" | "senders" | "domains";
 
@@ -86,6 +87,7 @@ export class CategoryModal extends Modal {
 	}
 
 	onOpen(): void {
+		closeOnLock(this, this.plugin);
 		this.modalEl.addClass("ett-modal");
 		this.titleEl.setText(this.opts.fromRecord ? "Create filter from email" : this.isNew ? "New category" : "Edit category");
 		if (this.opts.fromRecord) this.renderSource(this.opts.fromRecord);
@@ -404,7 +406,7 @@ export class CategoryModal extends Modal {
 			row.addButton((b) =>
 				b
 					.setButtonText("Delete")
-					.setWarning()
+					.setDestructive()
 					.onClick(() => confirmDeleteCategory(this.plugin, this.draft, () => this.close())),
 			);
 		}
