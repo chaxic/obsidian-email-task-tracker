@@ -1,0 +1,12 @@
+From: Ops Team <ops@example.com>
+To: it-requests@example.com
+Subject: Sync error
+Date: Tue, 10 Nov 2026 09:00:00 +0000
+Message-ID: <synthetic-job-0001@example.com>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+Hi IT,
+
+The nightly report run failed with a sync error again.
+Job# 20117 is stuck at the upload step.

@@ -2,15 +2,27 @@ import { Modal, Setting } from "obsidian";
 import type EmailTrackerPlugin from "../main";
 import type { EmailRecord } from "../types";
 import { closeOnLock } from "./lockGuard";
+import { localIsoDate } from "../store/stats";
 
-/** Search text that finds the original email in Outlook or Gmail. */
-export function mailSearchQuery(r: Pick<EmailRecord, "from" | "subject">): string {
-	return r.subject ? `from:${r.from} subject:"${r.subject.replace(/"/g, "")}"` : `from:${r.from}`;
+/**
+ * Outlook search text for the original email: sender, subject and the day it arrived, so replies in
+ * the same thread narrow to that day. Outlook can't search by time, so the time is named alongside.
+ */
+export function mailSearchQuery(r: Pick<EmailRecord, "from" | "subject" | "date">): string {
+	const parts = [`from:${r.from}`];
+	if (r.subject) parts.push(`subject:"${r.subject.replace(/"/g, "")}"`);
+	parts.push(`received:${localIsoDate(new Date(r.date))}`);
+	return parts.join(" ");
+}
+
+/** "10:07 AM", the time to look for among that day's results. */
+export function mailTime(r: Pick<EmailRecord, "date">): string {
+	return new Date(r.date).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 }
 
 /**
- * Shows the search text for one email. The plugin never touches the clipboard:
- * the text is selected for you to copy yourself.
+ * Shows the search text for one email, selected for you to copy yourself. Used when copying it
+ * on click isn't allowed.
  */
 export class FindEmailModal extends Modal {
 	constructor(
@@ -23,7 +35,7 @@ export class FindEmailModal extends Modal {
 	onOpen(): void {
 		closeOnLock(this, this.plugin);
 		this.titleEl.setText("Find this email");
-		this.contentEl.createEl("p", { text: "Search for this text in Outlook or Gmail." });
+		this.contentEl.createEl("p", { text: `Search for this text in Outlook, then pick the email from ${mailTime(this.record)}.` });
 		const field = this.contentEl.createEl("input", {
 			type: "text",
 			cls: "ett-find-query",

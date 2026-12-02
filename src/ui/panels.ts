@@ -1,20 +1,21 @@
 import { Menu } from "obsidian";
-import type { Category, DateGranularity, EmailRecord, PanelConfig, PanelType } from "../types";
+import type { Category, DateGranularity, EmailRecord, PanelConfig, PanelType, Tag, TagNotes } from "../types";
 import {
-	HERE_KEY,
 	UNCAT_KEY,
 	countBy,
 	countByBucket,
 	countByDay,
 	countByWeekdayHour,
+	formatDuration,
 	hasOverlap,
 	localIsoDate,
 	seriesKeysFor,
 	topSenders,
 	type Series,
 } from "../store/stats";
-import { childrenOf, inCategory, subtreeIds } from "../classify/engine";
-import { taskState } from "../classify/tasks";
+import { byName, catKey, parseKey, tagKey, tagsOfCategory, ungroupedTags } from "../classify/engine";
+import type { TaskInfo } from "../classify/tasks";
+import { NO_TAG, realTasks, tagStats } from "../store/issues";
 import { STATUS_LABEL } from "./icons";
 import {
 	CATEGORY_COLORS,
@@ -34,18 +35,30 @@ export interface PanelContext {
 	records: EmailRecord[];
 	/** Every record, unfiltered: task status must not depend on the chosen period. */
 	allRecords: EmailRecord[];
+	tags: Tag[];
 	categories: Category[];
-	/** null = all emails, UNCAT_KEY = uncategorized, otherwise a category id. */
-	selected: string | null;
+	/** What's chosen in the page title: ALL_KEY, UNCAT_KEY or "cat:<id>". */
+	selected: string;
+	/** Tags filtered on, if any: charts then split by these tags. */
+	tagFilter: string[];
 	buckets: string[];
 	granularity: DateGranularity;
 	bucketLabel: (key: string) => string;
 	rangeStart: Date;
-	onSelect: (id: string) => void;
+	/** Drill down to a selection key ("cat:<id>" or "tag:<id>"). */
+	onSelect: (key: string) => void;
+	/** Tasks under the current selection (any status, any period). */
+	tasks: TaskInfo[];
+	tagNotes: TagNotes[];
+	onSelectTask: (id: string) => void;
+	/** Show the tasks with this tag (a tag id, or NO_TAG). */
+	onSelectTaskTag: (tagId: string) => void;
 }
 
 interface PanelDef {
 	label: string;
+	/** What the chart shows, as a tooltip on its title so it doesn't take a line. */
+	hint?: string;
 	styles?: [string, string][];
 	render(el: HTMLElement, ctx: PanelContext, style: string | undefined): void;
 }
@@ -61,21 +74,52 @@ interface SeriesInfo {
 	color: string;
 }
 
-/** Series for the current selection: its child categories, itself, and Uncategorized. */
+/**
+ * Chart colours for tags. Tags have no colour of their own, so each chart gives them palette
+ * colours in name order, skipping colours already used by categories in the same chart.
+ */
+function tagSeries(tags: Tag[], used: string[] = []): SeriesInfo[] {
+	const taken = new Set(used.map((c) => c.toLowerCase()));
+	const free = CATEGORY_COLORS.filter((c) => !taken.has(c.toLowerCase()));
+	const palette = free.length ? free : CATEGORY_COLORS;
+	return byName(tags).map((t, i) => ({ key: tagKey(t.id), label: t.name, color: palette[i % palette.length] }));
+}
+
+/** What the selection splits into: categories and loose tags for everything, a category's tags, or the tag itself. */
+function seriesCandidates(ctx: PanelContext): SeriesInfo[] {
+	if (ctx.tagFilter.length) return tagSeries(ctx.tags.filter((t) => ctx.tagFilter.includes(t.id)));
+	const sel = parseKey(ctx.selected);
+	if (sel.kind === "all") {
+		const cats = byName(ctx.categories).map((c) => ({ key: catKey(c.id), label: c.name, color: c.color }));
+		return [...cats, ...tagSeries(ungroupedTags(ctx.tags, ctx.categories), cats.map((c) => c.color))];
+	}
+	if (sel.kind === "cat") {
+		const cat = ctx.categories.find((c) => c.id === sel.id);
+		return cat ? tagSeries(tagsOfCategory(ctx.tags, cat)) : [];
+	}
+	if (sel.kind === "tag") {
+		const cat = ctx.categories.find((c) => c.tagIds.includes(sel.id));
+		return tagSeries(ctx.tags.filter((t) => t.id === sel.id)).map((s) => ({ ...s, color: cat?.color ?? s.color }));
+	}
+	return [];
+}
+
+/** Series for the current selection: the busiest ones, then Other, then Untagged. */
 function seriesInfo(ctx: PanelContext): { infos: SeriesInfo[]; keysOf: (r: EmailRecord) => string[] } {
-	const parent = ctx.selected === UNCAT_KEY ? null : ctx.selected;
-	const children = ctx.selected === UNCAT_KEY ? [] : childrenOf(ctx.categories, parent);
-	const shown = children.slice(0, MAX_SERIES - 1);
-	const shownIds = new Set(shown.map((c) => c.id));
-	const keysOf = (r: EmailRecord) => [
-		...new Set(seriesKeysFor(r, ctx.selected).map((k) => (k === HERE_KEY || k === UNCAT_KEY || shownIds.has(k) ? k : OTHER_KEY))),
-	];
-	const here = ctx.categories.find((c) => c.id === parent);
+	const filter = new Set(ctx.tagFilter);
+	const raw = filter.size
+		? (r: EmailRecord) => r.tags.filter((id) => filter.has(id)).map(tagKey)
+		: (r: EmailRecord) => seriesKeysFor(r, ctx.selected, ctx.categories);
+	const counts = countBy(ctx.records, raw);
+	const shown = seriesCandidates(ctx)
+		.sort((a, b) => (counts.get(b.key) ?? 0) - (counts.get(a.key) ?? 0) || a.label.localeCompare(b.label))
+		.slice(0, MAX_SERIES - 1);
+	const shownKeys = new Set(shown.map((s) => s.key));
+	const keysOf = (r: EmailRecord) => [...new Set(raw(r).map((k) => (k === UNCAT_KEY || shownKeys.has(k) ? k : OTHER_KEY)))];
 	const infos: SeriesInfo[] = [
-		...shown.map((c) => ({ key: c.id, label: c.name, color: c.color })),
+		...shown,
 		{ key: OTHER_KEY, label: "Other", color: OTHER_COLOR },
-		{ key: HERE_KEY, label: `${here?.name ?? ""} (no child category)`, color: here?.color ?? OTHER_COLOR },
-		{ key: UNCAT_KEY, label: "Uncategorized", color: UNCATEGORIZED_COLOR },
+		{ key: UNCAT_KEY, label: "Untagged", color: UNCATEGORIZED_COLOR },
 	];
 	return { infos, keysOf };
 }
@@ -90,6 +134,11 @@ function timeSeries(ctx: PanelContext): { series: Series[]; overlap: boolean } {
 }
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+/** Real tasks whose first email falls in the chosen period. */
+function tasksInPeriod(ctx: PanelContext): TaskInfo[] {
+	return realTasks(ctx.tasks).filter((t) => t.state.opened && t.state.opened >= ctx.rangeStart);
+}
 
 export const PANEL_TYPES: Record<PanelType, PanelDef> = {
 	activity: {
@@ -107,7 +156,7 @@ export const PANEL_TYPES: Record<PanelType, PanelDef> = {
 		},
 	},
 	share: {
-		label: "Share by category",
+		label: "Share by category and tag",
 		styles: [
 			["bars", "Ranked bars"],
 			["donut", "Donut"],
@@ -129,7 +178,10 @@ export const PANEL_TYPES: Record<PanelType, PanelDef> = {
 							label: i.label,
 							value: i.value,
 							swatch: i.color,
-							onClick: ctx.categories.some((c) => c.id === i.key) ? () => ctx.onSelect(i.key) : undefined,
+							onClick:
+								i.key !== ctx.selected && /^(cat|tag):/.test(i.key) && !ctx.tagFilter.some((id) => tagKey(id) === i.key)
+									? () => ctx.onSelect(i.key)
+									: undefined,
 						})),
 					ctx.records.length,
 				);
@@ -186,34 +238,113 @@ export const PANEL_TYPES: Record<PanelType, PanelDef> = {
 	},
 	status: {
 		label: "Tasks by status",
+		hint: "Bars show emails per task in this period. Click a task to open it.",
 		render(el, ctx) {
-			const scope = ctx.selected && ctx.selected !== UNCAT_KEY ? subtreeIds(ctx.categories, ctx.selected) : null;
 			const order = { open: 0, waiting: 1, done: 2 } as const;
-			const rows = ctx.categories
-				.filter((c) => c.trackAsTask && (!scope || scope.has(c.id)))
-				.map((c) => ({ c, s: taskState(c, ctx.allRecords), n: ctx.records.filter((r) => inCategory(r, c.id)).length }))
-				.sort((a, b) => order[a.s.status] - order[b.s.status] || b.n - a.n);
+			const inPeriod = new Set(ctx.records.map((r) => r.id));
+			const rows = realTasks(ctx.tasks)
+				.map((t) => ({ t, n: t.records.filter((r) => inPeriod.has(r.id)).length }))
+				.sort((a, b) => order[a.t.state.status] - order[b.t.state.status] || b.n - a.n);
 			if (!rows.length) {
-				el.createDiv({ cls: "ett-empty", text: "No tasks here. Turn on “Treat as a task” for a category." });
+				el.createDiv({ cls: "ett-empty", text: "No tasks here. Use “Make task” in an email’s ⋯ menu to start one." });
 				return;
 			}
 			const counts = { open: 0, waiting: 0, done: 0 };
-			for (const r of rows) counts[r.s.status]++;
+			for (const r of rows) counts[r.t.state.status]++;
 			el.createDiv({
 				cls: "ett-muted ett-chart-note",
-				text: `${counts.open} open · ${counts.waiting} waiting · ${counts.done} done. Bars show emails per task in this period.`,
+				text: `${counts.open} open · ${counts.waiting} waiting · ${counts.done} done`,
 			});
 			renderRankedBars(
 				el.createDiv(),
-				rows.map(({ c, s, n }) => ({
-					label: c.name,
+				rows.slice(0, 25).map(({ t, n }) => ({
+					label: t.title,
 					value: Math.max(n, 0.0001),
-					swatch: c.color,
-					barColor: STATUS_COLORS[s.status],
-					valueText: `${STATUS_LABEL[s.status]} · ${n} email${n === 1 ? "" : "s"}`,
-					onClick: () => ctx.onSelect(c.id),
+					barColor: STATUS_COLORS[t.state.status],
+					valueText: `${STATUS_LABEL[t.state.status]} · ${n} email${n === 1 ? "" : "s"}`,
+					onClick: () => ctx.onSelectTask(t.id),
 				})),
 			);
+		},
+	},
+	issues: {
+		label: "Recurring tags",
+		hint: "Tasks started in this period, by tag. Click a tag to list its tasks.",
+		render(el, ctx) {
+			const tasks = tasksInPeriod(ctx);
+			const stats = tagStats(tasks, ctx.tags, ctx.tagNotes);
+			if (!stats.length) {
+				el.createDiv({ cls: "ett-empty", text: "No tasks started in this period." });
+				return;
+			}
+			const pain = stats.filter((s) => s.tagId !== NO_TAG && s.tasks.length > 1 && !s.hasNote);
+			if (pain.length) el.createDiv({ cls: "ett-muted ett-chart-note", text: `⚠ ${pain.length} recurring with no note yet` });
+			renderRankedBars(
+				el.createDiv(),
+				stats.map((s) => {
+					const flag = s.tagId !== NO_TAG && s.tasks.length > 1 && !s.hasNote ? "⚠ " : "";
+					const resolve = s.medianResolveMs !== null ? ` · median ${formatDuration(s.medianResolveMs)}` : "";
+					return {
+						label: `${flag}${s.label}`,
+						value: s.tasks.length,
+						valueText: `${s.tasks.length} task${s.tasks.length === 1 ? "" : "s"}${resolve} · ${s.open} open`,
+						onClick: () => ctx.onSelectTaskTag(s.tagId),
+					};
+				}),
+			);
+		},
+	},
+	resolution: {
+		label: "Time to resolve",
+		hint: "Median time from first email to Done, slowest first. The longest are your pain points.",
+		render(el, ctx) {
+			const stats = tagStats(tasksInPeriod(ctx), ctx.tags, ctx.tagNotes).filter((s) => s.medianResolveMs !== null);
+			if (!stats.length) {
+				el.createDiv({ cls: "ett-empty", text: "No resolved tasks started in this period." });
+				return;
+			}
+			renderRankedBars(
+				el.createDiv(),
+				stats
+					.sort((a, b) => b.medianResolveMs! - a.medianResolveMs!)
+					.map((s) => ({
+						label: s.label,
+						value: s.medianResolveMs!,
+						valueText:
+							`${formatDuration(s.medianResolveMs!)} (${s.resolved} resolved)` +
+							(s.meanWaitingMs ? ` · ${formatDuration(s.meanWaitingMs)} waiting on avg` : "") +
+							(s.reopens ? ` · ${s.reopens} reopened` : ""),
+						onClick: () => ctx.onSelectTaskTag(s.tagId),
+					})),
+			);
+		},
+	},
+	taskTrend: {
+		label: "New tasks over time",
+		styles: [
+			["stacked", "Stacked bars"],
+			["lines", "Lines"],
+		],
+		render(el, ctx, style) {
+			const tasks = realTasks(ctx.tasks).filter((t) => t.state.opened);
+			const stats = tagStats(tasks, ctx.tags, ctx.tagNotes).slice(0, MAX_SERIES);
+			const known = new Set(ctx.tags.map((t) => t.id));
+			const keysOf = (t: TaskInfo) => {
+				const ids = t.tags.filter((id) => known.has(id));
+				return ids.length ? ids : [NO_TAG];
+			};
+			const items = tasks.map((t) => ({ date: t.state.opened!.toISOString(), keys: keysOf(t) }));
+			const counts = countByBucket(items, ctx.buckets, ctx.granularity, (i) => i.keys);
+			const series = stats
+				.map((s, i) => ({
+					key: s.tagId,
+					label: s.label,
+					color: s.tagId === NO_TAG ? OTHER_COLOR : CATEGORY_COLORS[i % CATEGORY_COLORS.length],
+					values: counts.get(s.tagId) ?? new Array<number>(ctx.buckets.length).fill(0),
+				}))
+				.filter((s) => s.values.some(Boolean));
+			renderTimeChart(el.createDiv(), { buckets: ctx.buckets, bucketLabel: ctx.bucketLabel, series, style: (style ?? "stacked") as TimeStyle });
+			if (tasks.some((t) => keysOf(t).length > 1) && (style ?? "stacked") === "stacked") overlapNote(el);
 		},
 	},
 };
@@ -228,6 +359,10 @@ export interface PanelActions {
 	update(patch: Partial<PanelConfig>): void;
 	move(delta: -1 | 1): void;
 	remove(): void;
+}
+
+export function panelHint(p: PanelConfig): string | undefined {
+	return PANEL_TYPES[p.type].hint;
 }
 
 export function openPanelMenu(evt: MouseEvent, p: PanelConfig, actions: PanelActions): void {
@@ -256,6 +391,7 @@ export function openPanelMenu(evt: MouseEvent, p: PanelConfig, actions: PanelAct
 	);
 	menu.addItem((i) => i.setTitle("Move up").setIcon("arrow-up").onClick(() => actions.move(-1)));
 	menu.addItem((i) => i.setTitle("Move down").setIcon("arrow-down").onClick(() => actions.move(1)));
+	menu.addItem((i) => i.setTitle("Hide chart").setIcon("eye-off").onClick(() => actions.update({ hidden: true })));
 	menu.addItem((i) => i.setTitle("Remove chart").setIcon("trash-2").onClick(() => actions.remove()));
 	menu.showAtMouseEvent(evt);
 }

@@ -1,10 +1,13 @@
 import { createHash, randomUUID } from "crypto";
-import { DEFAULT_STATUS_RULES, type Category, type CategoryPath, type EmailRecord, type TrackerSettings } from "../types";
+import type { Category, EmailRecord, FieldPair, Tag, TagNotes, Task, TaskSettings, TrackerSettings } from "../types";
 import type { ParsedEmail } from "../ingest/parse";
 import { extractKeywords } from "../ingest/keywords";
-import { classify, inputFromRecord, longestPaths, samePaths, type Classification } from "../classify/engine";
-import { allTaskPhrases, detectPhrases } from "../classify/tasks";
-import { domainOf } from "../classify/rules";
+import { classify, filterTagsOf, inputFromRecord, sameTags, withHandTags, type Classification } from "../classify/engine";
+import { allFieldKeys, allPhrases, detectFieldHits, detectPhrases, hitsFor, idLabelsFor } from "../classify/tasks";
+import { cleanLabels, extractTaskIds, mergeIds, threadKeyOf, type IdLabel } from "../classify/taskIds";
+import { domainOf, type MatchInput } from "../classify/rules";
+import { extractFields } from "../ingest/fields";
+import { emptyPayload, migrate, type MigrationNotes, type Payload } from "./migrate";
 import {
 	decryptJson,
 	deriveKey,
@@ -22,7 +25,7 @@ import {
 	type KeySlot,
 	type SlotType,
 } from "./crypto";
-import { isObject, normalizeCategories, normalizeRecords } from "./validate";
+import { isObject } from "./validate";
 
 export interface Persistence {
 	load(): Promise<string | null>;
@@ -36,20 +39,23 @@ export interface Persistence {
 /** Something in the file couldn't be used. A copy of the original was kept first, if possible. */
 export interface StoreProblem {
 	kind: "unreadable" | "dropped";
-	/** How many categories and records were skipped ("dropped" only). */
+	/** How many tags, categories and records were skipped ("dropped" only). */
 	count: number;
+	backupPath: string | null;
+}
+
+/** Set when an older format was converted. */
+export interface StoreMigration extends MigrationNotes {
 	backupPath: string | null;
 }
 
 export type ChangeReason = "records" | "settings" | "lock";
 
-interface Payload {
-	records: EmailRecord[];
-	categories: Category[];
-}
+export type { Payload };
+export { migrate };
 
 interface PlainFile extends Payload {
-	version: 2;
+	version: 5;
 	encrypted: false;
 }
 
@@ -61,16 +67,25 @@ export class LockedError extends Error {
 }
 
 /**
- * Holds categories and records in memory and persists them to one file,
+ * Holds tags, categories and records in memory and persists them to one file,
  * either as plain JSON or as an encrypted envelope.
  */
 export class RecordStore {
 	records: EmailRecord[] = [];
+	tags: Tag[] = [];
+	/** Groups of tags. */
 	categories: Category[] = [];
+	tasks: Task[] = [];
+	/** How tasks are recognised: ID labels, status phrases, milestones. */
+	taskSettings: TaskSettings = emptyPayload().taskSettings;
+	/** Notes linked to tags, shown on every task with that tag. */
+	tagNotes: TagNotes[] = [];
 	/** Set once after an older encrypted file was upgraded and still has no recovery key. */
 	upgradedWithoutRecovery = false;
 	/** Set by load or unlock when the file couldn't be fully read; the plugin reports and clears it. */
 	problem: StoreProblem | null = null;
+	/** Set by load or unlock after an older format was converted; the plugin reports and clears it. */
+	migration: StoreMigration | null = null;
 	private listeners = new Set<(reason: ChangeReason) => void>();
 	/** In memory only while unlocked. */
 	private dataKey: CryptoKey | null = null;
@@ -115,21 +130,21 @@ export class RecordStore {
 			} catch {
 				// Damaged file: keep a copy, then carry on empty rather than refusing to start.
 				this.problem = { kind: "unreadable", count: 0, backupPath: await this.backup() };
-				this.applyPayload({ records: [], categories: [] });
+				this.applyPayload(emptyPayload());
 				return;
 			}
 		}
 		if (isEncryptedEnvelope(parsed)) {
 			this.envelope = parsed;
 			this.slots = parsed.version === 3 && Array.isArray(parsed.slots) ? parsed.slots : null;
-			this.records = [];
-			this.categories = [];
+			this.applyPayload(emptyPayload());
 			return;
 		}
 		const file = isObject(parsed) ? parsed : {};
 		const fileCategories = Array.isArray(file.categories) ? file.categories : [];
-		const records = Array.isArray(file.records) ? file.records : [];
-		await this.applyChecked(fileCategories.length ? fileCategories : legacyCategories, records);
+		const useLegacy = !Array.isArray(file.tags) && !fileCategories.length;
+		await this.applyChecked(useLegacy ? { ...file, categories: legacyCategories } : file);
+		if (this.migration) await this.saveMigrated();
 	}
 
 	async unlock(passphrase: string): Promise<void> {
@@ -167,17 +182,27 @@ export class RecordStore {
 
 	private async finishUnlock(payload: unknown): Promise<void> {
 		this.envelope = null;
-		const p = isObject(payload) ? payload : {};
-		await this.applyChecked(Array.isArray(p.categories) ? p.categories : [], Array.isArray(p.records) ? p.records : []);
+		await this.applyChecked(isObject(payload) ? payload : {});
+		if (this.migration) await this.saveMigrated();
 		this.notify("lock");
 	}
 
-	/** Migrate and validate what was read; if anything had to be skipped, keep a copy of the file first. */
-	private async applyChecked(categories: unknown[], records: unknown[]): Promise<void> {
-		const payload = migrate(categories, records);
-		const count = categories.length + records.length - payload.categories.length - payload.records.length;
-		if (count > 0) this.problem = { kind: "dropped", count, backupPath: await this.backup() };
-		this.applyPayload(payload);
+	/** Migrate and validate what was read; if anything had to be skipped or converted, keep a copy of the file first. */
+	private async applyChecked(raw: Record<string, unknown>): Promise<void> {
+		const result = migrate(raw);
+		const backupPath = result.dropped > 0 || result.migrated ? await this.backup() : null;
+		if (result.dropped > 0) this.problem = { kind: "dropped", count: result.dropped, backupPath };
+		if (result.migrated) this.migration = { ...result.migrated, backupPath };
+		this.applyPayload(result);
+	}
+
+	/** Write converted data straight away, so the old format (and its backup) is only dealt with once. */
+	private async saveMigrated(): Promise<void> {
+		try {
+			await this.save();
+		} catch {
+			// The next save writes the new format anyway.
+		}
 	}
 
 	private async backup(): Promise<string | null> {
@@ -196,12 +221,11 @@ export class RecordStore {
 	async lock(): Promise<boolean> {
 		if (this.locked) return true;
 		if (!this.dataKey || !this.slots) return false;
-		const envelope = await sealPayload(this.dataKey, this.slots, { records: this.records, categories: this.categories });
+		const envelope = await sealPayload(this.dataKey, this.slots, this.payload());
 		await this.persistence.save(JSON.stringify(envelope));
 		this.envelope = envelope;
 		this.dataKey = null;
-		this.records = [];
-		this.categories = [];
+		this.applyPayload(emptyPayload());
 		this.notify("lock");
 		return true;
 	}
@@ -226,11 +250,11 @@ export class RecordStore {
 
 	async save(): Promise<void> {
 		if (this.locked) throw new LockedError();
-		const payload: Payload = { records: this.records, categories: this.categories };
+		const payload = this.payload();
 		const data =
 			this.dataKey && this.slots
 				? await sealPayload(this.dataKey, this.slots, payload)
-				: ({ version: 2, encrypted: false, ...payload } satisfies PlainFile);
+				: ({ version: 5, encrypted: false, ...payload } satisfies PlainFile);
 		await this.persistence.save(JSON.stringify(data));
 		this.notify("records");
 	}
@@ -305,60 +329,49 @@ export class RecordStore {
 		this.records = this.records.filter((r) => r.id !== id);
 	}
 
+	/** Deletes every record and task. Tags, categories, task settings and tag notes stay. */
 	purge(): void {
 		this.records = [];
+		this.tasks = [];
+	}
+
+	/**
+	 * Removes every tag, category and tag note, and puts the task settings back to their
+	 * defaults. Emails and tasks are kept, untagged; their tags would otherwise point at nothing.
+	 */
+	resetSettings(): void {
+		this.tags = [];
+		this.categories = [];
+		this.tagNotes = [];
+		this.taskSettings = emptyPayload().taskSettings;
+		for (const r of this.records) {
+			r.tags = [];
+			r.matchedKeywords = [];
+			delete r.tagsAdded;
+			delete r.tagsRemoved;
+		}
+		for (const t of this.tasks) t.tags = [];
+	}
+
+	private payload(): Payload {
+		return {
+			records: this.records,
+			tags: this.tags,
+			categories: this.categories,
+			tasks: this.tasks,
+			taskSettings: this.taskSettings,
+			tagNotes: this.tagNotes,
+		};
 	}
 
 	private applyPayload(p: Payload): void {
 		this.records = p.records;
+		this.tags = p.tags;
 		this.categories = p.categories;
+		this.tasks = p.tasks;
+		this.taskSettings = p.taskSettings;
+		this.tagNotes = p.tagNotes;
 	}
-}
-
-// ── v1 → v2 migration ────────────────────────────────────────────────────
-
-type LegacyCategory = Category & { parentId?: string | null; priority?: number };
-type LegacyRecord = EmailRecord & { categoryId?: string | null; status?: unknown; due?: unknown; statusChangedAt?: unknown };
-
-/**
- * Bring stored data up to the current shape:
- * v1 single parent/category → parentIds/paths; v0.2 per-email task status → dropped
- * (status now belongs to the task category); task fields get defaults.
- */
-export function migrate(categories: unknown[], records: unknown[]): Payload {
-	const oldParent = new Map<string, string | null>();
-	const cats: Category[] = (categories ?? []).filter((c): c is LegacyCategory => isObject(c)).map((c) => {
-		oldParent.set(c.id, c.parentId ?? null);
-		const { parentId, priority, ...rest } = c;
-		void priority;
-		return {
-			...rest,
-			parentIds: rest.parentIds ?? (parentId ? [parentId] : []),
-			statusRules: rest.statusRules ?? structuredClone(DEFAULT_STATUS_RULES),
-			milestones: rest.milestones ?? [],
-		};
-	});
-	const chainTo = (id: string): CategoryPath => {
-		const path: CategoryPath = [];
-		let cur: string | null | undefined = id;
-		while (cur && !path.includes(cur) && path.length < 16) {
-			path.unshift(cur);
-			cur = oldParent.get(cur);
-		}
-		return path;
-	};
-	const recs: EmailRecord[] = (records ?? []).filter((r): r is LegacyRecord => isObject(r)).map((r) => {
-		const { categoryId, status, due, statusChangedAt, ...rest } = r;
-		void status;
-		void due;
-		void statusChangedAt;
-		return {
-			...rest,
-			paths: Array.isArray(rest.paths) ? rest.paths : categoryId ? [chainTo(categoryId)] : [],
-			statusPhrases: rest.statusPhrases ?? [],
-		};
-	});
-	return { categories: normalizeCategories(cats), records: normalizeRecords(recs) };
 }
 
 // ── Building and sorting records ─────────────────────────────────────────
@@ -368,15 +381,41 @@ export function fingerprintOf(parsed: ParsedEmail): string {
 	return createHash("sha256").update(basis).digest("hex").slice(0, 32);
 }
 
-/** Reduce a parsed email to the reference record that is actually stored. */
+const fieldCache = new WeakMap<ParsedEmail, FieldPair[]>();
+
+/** Everything filters can look at in an email being imported: recipients and the body's label/value pairs too. */
+export function parsedInput(parsed: ParsedEmail): MatchInput {
+	let fields = fieldCache.get(parsed);
+	if (!fields) {
+		fields = extractFields(parsed.body, parsed.html);
+		fieldCache.set(parsed, fields);
+	}
+	return {
+		subject: parsed.subject,
+		body: parsed.body,
+		fromAddress: parsed.fromAddress,
+		fromName: parsed.fromName,
+		to: [...(parsed.to ?? []), ...(parsed.cc ?? [])].join("\n"),
+		fields,
+	};
+}
+
+const fullInput = parsedInput;
+
+/**
+ * Reduce a parsed email to the reference record that is actually stored. Task filters are
+ * checked against the full email here; only which tasks matched is kept.
+ */
 export function buildRecord(
 	parsed: ParsedEmail,
 	result: Classification,
 	settings: TrackerSettings,
-	categories: Category[],
+	taskSettings: TaskSettings,
+	tasks: Task[] = [],
 	now: Date = new Date(),
 ): EmailRecord {
-	const record: EmailRecord = {
+	const fieldHits = detectFieldHits(parsedInput(parsed).fields ?? [], allFieldKeys(tasks));
+	return {
 		id: randomUUID(),
 		fingerprint: fingerprintOf(parsed),
 		messageId: parsed.messageId,
@@ -386,36 +425,60 @@ export function buildRecord(
 		date: (parsed.date ?? now).toISOString(),
 		importedAt: now.toISOString(),
 		source: parsed.source,
-		paths: [],
-		manual: false,
+		tags: [...result.tags],
 		matchedKeywords: result.matchedKeywords,
 		keywords: extractKeywords(parsed.subject, parsed.body, settings.keywordCount),
-		statusPhrases: detectPhrases(parsed.subject, parsed.body, allTaskPhrases(categories)),
+		statusPhrases: detectPhrases(parsed.subject, parsed.body, allPhrases(taskSettings, tasks)),
+		taskIds: extractTaskIds(parsed.subject, parsed.body, idLabelsFor(taskSettings, tasks)),
+		threadKey: threadKeyOf(parsed.subject),
+		taskHits: hitsFor(tasks, { ...fullInput(parsed), tags: result.tags }),
+		...(fieldHits.length ? { fieldHits } : {}),
 	};
-	assignPaths(record, result.paths);
-	return record;
-}
-
-/** Set where a record sits, keeping only the longest routes. */
-export function assignPaths(record: EmailRecord, paths: CategoryPath[]): void {
-	record.paths = longestPaths(paths);
 }
 
 /**
- * Re-run filters over stored records (subject, sender and saved keywords only).
- * Hand-assigned records are never moved. Returns how many records changed.
+ * An email imported again: pick up task IDs, status phrases and task matches from its body
+ * that weren't being looked for last time. Tags are left alone. Returns true if anything changed.
+ */
+export function refreshRecord(record: EmailRecord, parsed: ParsedEmail, taskSettings: TaskSettings, tasks: Task[] = []): boolean {
+	const ids = mergeIds(record.taskIds, extractTaskIds(parsed.subject, parsed.body, idLabelsFor(taskSettings, tasks)));
+	const found = detectPhrases(parsed.subject, parsed.body, allPhrases(taskSettings, tasks));
+	const hits = hitsFor(tasks, { ...fullInput(parsed), tags: record.tags });
+	const hitsChanged = hits.length !== record.taskHits.length || hits.some((h) => !record.taskHits.includes(h));
+	record.taskHits = hits;
+	const phrases = [...new Set([...record.statusPhrases, ...found])].slice(0, 20);
+	const before = record.fieldHits ?? [];
+	const fieldHits = [...new Set([...before, ...detectFieldHits(parsedInput(parsed).fields ?? [], allFieldKeys(tasks))])].slice(0, 20);
+	const thread = record.threadKey || threadKeyOf(parsed.subject);
+	const changed =
+		hitsChanged || ids.length !== record.taskIds.length || phrases.length !== record.statusPhrases.length || fieldHits.length !== before.length || thread !== record.threadKey;
+	record.taskIds = ids;
+	record.statusPhrases = phrases;
+	if (fieldHits.length) record.fieldHits = fieldHits;
+	record.threadKey = thread;
+	return changed;
+}
+
+/**
+ * Re-run filters over stored records (subject, sender and saved keywords only). Tags put on or
+ * taken off by hand stay that way; the rest follow the filters. Task IDs are looked for again in the stored
+ * subject and added to the ones found at import. Returns how many records' tags changed.
  */
 export function reclassify(
 	records: EmailRecord[],
-	categories: Category[],
+	tags: Tag[],
+	idLabels: IdLabel[] = [],
 	include: (r: EmailRecord) => boolean = () => true,
 ): number {
 	let moved = 0;
+	const labels = cleanLabels(idLabels);
 	for (const r of records) {
-		if (r.manual || !include(r)) continue;
-		const result = classify(categories, inputFromRecord(r));
-		if (!samePaths(result.paths, r.paths)) {
-			assignPaths(r, result.paths);
+		if (!include(r)) continue;
+		if (labels.length && r.subject) r.taskIds = mergeIds(r.taskIds, extractTaskIds(r.subject, "", labels));
+		const result = classify(tags, inputFromRecord(r), filterTagsOf(r));
+		const next = withHandTags(r, result.tags);
+		if (!sameTags(next, r.tags)) {
+			r.tags = next;
 			r.matchedKeywords = result.matchedKeywords;
 			moved++;
 		}
@@ -423,37 +486,25 @@ export function reclassify(
 	return moved;
 }
 
-/** Remove a category everywhere. Child categories left without a parent take its parents. */
-export function deleteCategory(categories: Category[], records: EmailRecord[], id: string): Category[] {
-	const cat = categories.find((c) => c.id === id);
-	if (!cat) return categories;
-	const rest = categories
-		.filter((c) => c.id !== id)
-		.map((c) => {
-			if (!c.parentIds.includes(id)) return c;
-			const remaining = c.parentIds.filter((p) => p !== id);
-			return { ...c, parentIds: remaining.length ? remaining : [...cat.parentIds] };
-		});
+/** Remove a tag everywhere: from emails, tasks, categories and other tags' "only when also tagged". */
+export function deleteTag(
+	tags: Tag[],
+	categories: Category[],
+	records: EmailRecord[],
+	id: string,
+	tasks: Task[] = [],
+): { tags: Tag[]; categories: Category[] } {
 	for (const r of records) {
-		if (!r.paths.some((p) => p.includes(id))) continue;
-		r.paths = longestPaths(r.paths.map((p) => p.filter((x) => x !== id)).filter((p) => p.length));
+		r.tags = r.tags.filter((t) => t !== id);
+		if (r.tagsAdded) r.tagsAdded = r.tagsAdded.filter((t) => t !== id);
+		if (r.tagsRemoved) r.tagsRemoved = r.tagsRemoved.filter((t) => t !== id);
 	}
-	return rest;
-}
-
-/** Detach one placement: `id` stops being a child category of `parentId`. */
-export function removeFromParent(categories: Category[], records: EmailRecord[], id: string, parentId: string): Category[] {
-	const out = categories.map((c) => (c.id === id ? { ...c, parentIds: c.parentIds.filter((p) => p !== parentId) } : c));
-	for (const r of records) {
-		const hit = r.paths.some((p) => p.some((x, i) => x === id && p[i - 1] === parentId));
-		if (!hit) continue;
-		// Cut the route at the parent; filters re-run afterwards decide where it goes.
-		r.paths = longestPaths(
-			r.paths.map((p) => {
-				const i = p.findIndex((x, j) => x === id && p[j - 1] === parentId);
-				return i < 0 ? p : p.slice(0, i);
-			}),
-		);
+	for (const t of tasks) {
+		t.tags = t.tags.filter((x) => x !== id);
+		if (t.rule.tagIds?.includes(id)) t.rule = { ...t.rule, tagIds: t.rule.tagIds.filter((x) => x !== id) };
 	}
-	return out;
+	return {
+		tags: tags.filter((t) => t.id !== id).map((t) => (t.requires.includes(id) ? { ...t, requires: t.requires.filter((r) => r !== id) } : t)),
+		categories: categories.map((c) => (c.tagIds.includes(id) ? { ...c, tagIds: c.tagIds.filter((t) => t !== id) } : c)),
+	};
 }

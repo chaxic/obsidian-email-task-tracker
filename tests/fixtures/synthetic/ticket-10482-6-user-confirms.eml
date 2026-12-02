@@ -1,0 +1,143 @@
+From: Test Helpdesk <helpdesk@example.test>
+To: alex.example@example.test, robin.sample@example.test, portal.support@example.test
+Subject: [EXTERNAL] ExampleDesk: 10482 Report not updating
+Date: Tue, 17 Nov 2026 20:22:45 +0000
+Message-ID: <fixture-ticket-10482-6@example.test>
+MIME-Version: 1.0
+X-Mailer: ExampleDesk Notifier
+Content-Type: multipart/alternative; boundary="----=_Part_ticket_6"
+
+This is a multi-part message in MIME format.
+
+------=_Part_ticket_6
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 7bit
+
+*** PLEASE DO NOT REPLY TO THIS EMAIL! ***
+Record all comments in the ExampleDesk job.
+
+Hi Alex,
+
+This is an automated email from ExampleDesk. The following job has been
+updated by a user; please see below for further information. Please click on
+the link at the bottom of this email to provide further information or
+status updates.
+
+Thank you,
+
+Example Support
+
+Priority:     Medium
+Job#:         10482
+Title:        Report not updating
+Opened:       Nov 11, 2026 10:28:04
+Assigned to:  Portal Support (Test)
+Opened by:    Alex Example - Test Team (on behalf of Robin Sample - Test Team)
+Category:     Portal Sync (Data Exchange)
+Status:       Active
+
+Comments:
+
+[Alex Example - November 11 , 2026 10:28 AM]
+Hi Team, the monthly report was published upstream but isn't showing on our side. Screenshot attached. Thanks, Alex
+
+[Test Support Analyst - November 11 , 2026 12:14 PM]
+Hi Alex, in Portal Sync you can select Report 3 and run the export again. The data will pull through.
+The other two reports are archived and unavailable.
+Please let me know if this is the desired result.
+
+[Test Support Analyst - November 17 , 2026 11:24 AM]
+Hi Alex, how did you go with this one?
+
+[Robin Sample - November 17 , 2026 11:27 AM]
+Hi Test Support,
+I have just re-run the export for this one and let the team know. Hopefully it will show up today.
+Have a great day!
+Robin
+
+[Test Support Analyst - November 18 , 2026 09:18 AM]
+Hi Robin, am I alright to update this ticket to resolved?
+
+[Robin Sample - November 18 , 2026 09:22 AM]
+Hi Test Support, yes I have resolved this with a work around.
+Thank you!
+
+Link: Click here to update
+https://example.com/tickets/10482
+
+------=_Part_ticket_6
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 7bit
+
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style>
+  body { font-family: Verdana, Tahoma, sans-serif; font-size: 10pt; color: #1f3a8a; }
+  .job td { font-family: Arial, sans-serif; font-size: 9pt; padding: 3px 6px;
+            border-bottom: 1px solid #d0d7e2; }
+  .job td.lbl { background: #1f3a6e; color: #ffffff; font-weight: bold;
+                width: 90px; white-space: nowrap; }
+</style>
+</head>
+<body>
+<p style="margin:0;color:#c0262d;font-size:13pt;">
+*** PLEASE DO NOT REPLY TO THIS EMAIL! ***</p>
+<p style="margin:0 0 12px 0;">Record all comments in the ExampleDesk job.</p>
+
+<p>Hi Alex,</p>
+
+<p>This is an automated email from <b>ExampleDesk</b>. The following job has
+been updated by a user; please see below for further information. Please
+click on the link at the bottom of this email to provide further information
+or status updates.</p>
+
+<p>Thank you,</p>
+
+<p><b>Example</b> Support</p>
+
+<table class="job" cellspacing="0" cellpadding="0" width="100%"
+       style="border-collapse:collapse;color:#222222;">
+<tr><td class="lbl">Priority</td>
+    <td style="background:#e38a1e;color:#ffffff;">Medium</td></tr>
+<tr><td class="lbl">Job#</td><td>10482</td></tr>
+<tr><td class="lbl">Title</td><td>Report not updating</td></tr>
+<tr><td class="lbl">Opened</td><td>Nov 11, 2026 10:28:04</td></tr>
+<tr><td class="lbl">Assigned to</td><td>Portal Support (Test)</td></tr>
+<tr><td class="lbl">Opened by</td><td>Alex Example - Test Team (on behalf of Robin Sample - Test Team)</td></tr>
+<tr><td class="lbl">Category</td><td>Portal Sync (Data Exchange)</td></tr>
+<tr><td class="lbl">Status</td><td>Active</td></tr>
+<tr><td class="lbl">Comments</td>
+    <td>
+[Alex Example - November 11 , 2026 10:28 AM]<br>
+Hi Team, the monthly report was published upstream but isn't showing on our side. Screenshot attached. Thanks, Alex<br>
+<br>
+[Test Support Analyst - November 11 , 2026 12:14 PM]<br>
+Hi Alex, in Portal Sync you can select Report 3 and run the export again. The data will pull through.<br>
+The other two reports are archived and unavailable.<br>
+Please let me know if this is the desired result.<br>
+<br>
+[Test Support Analyst - November 17 , 2026 11:24 AM]<br>
+Hi Alex, how did you go with this one?<br>
+<br>
+[Robin Sample - November 17 , 2026 11:27 AM]<br>
+Hi Test Support,<br>
+I have just re-run the export for this one and let the team know. Hopefully it will show up today.<br>
+Have a great day!<br>
+Robin<br>
+<br>
+[Test Support Analyst - November 18 , 2026 09:18 AM]<br>
+Hi Robin, am I alright to update this ticket to resolved?<br>
+<br>
+[Robin Sample - November 18 , 2026 09:22 AM]<br>
+Hi Test Support, yes I have resolved this with a work around.<br>
+Thank you!
+    </td></tr>
+<tr><td class="lbl">Link</td>
+    <td><a href="https://example.com/tickets/10482"
+           style="color:#222222;text-decoration:none;">Click here to update</a></td></tr>
+</table>
+</body>
+</html>
+
+------=_Part_ticket_6--

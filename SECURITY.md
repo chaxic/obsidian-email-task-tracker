@@ -12,5 +12,7 @@ This plugin handles email, so reports about any of these are especially welcome:
 - any way it could make a network request
 - store email content it shouldn't
 - read, write or delete files outside the vault, other than the email files you give it
-- read or write the clipboard
+- read the clipboard, or write anything to it other than an email's search text when you click its subject
+- write anything into a vault note other than a note you create or link from a task, and the `email-tracker-tasks` / `email-tracker-tags` frontmatter on it
+- put text from an email into a note in a way that renders as a link, image or HTML
 - weaken or get around the encryption of `records.json`

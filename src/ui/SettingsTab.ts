@@ -1,20 +1,23 @@
 import { App, Notice, PluginSettingTab, type Setting, type SettingDefinition, type SettingDefinitionItem } from "obsidian";
 import type EmailTrackerPlugin from "../main";
-import type { Category, TrackerSettings } from "../types";
-import { childrenOf, pathLabel } from "../classify/engine";
+import { DEFAULT_STATUS_RULES, type Tag, type TaskSettings, type TrackerSettings } from "../types";
+import { byName, categoriesOfTag, inCategory, tagsOfCategory } from "../classify/engine";
 import { CategoryModal } from "./CategoryModal";
+import { TagModal } from "./TagModal";
 import { MIN_LENGTH, PassphraseModal } from "./PassphraseModal";
 import { RecoveryKeyModal } from "./RecoveryKeyModal";
-import { taskIcon } from "./icons";
-import { swatch } from "./charts";
-import { confirmDeleteCategory, openCategoryMenu } from "./categoryActions";
+import { categoryDot, tagPill } from "./icons";
+import { confirmDeleteCategory, confirmDeleteTag, openCategoryMenu, openTagMenu } from "./tagActions";
 
 /** Settings bound directly to a control; everything else is rendered by hand. */
-type ControlKey = keyof Pick<TrackerSettings, "storeSubject" | "keywordCount" | "gmailLinks" | "autoLockMinutes" | "dropDiagnostics">;
+type ControlKey = keyof Pick<
+	TrackerSettings,
+	"storeSubject" | "keywordCount" | "gmailLinks" | "autoLockMinutes" | "dropDiagnostics" | "noteFrontmatter" | "previewOnImport"
+>;
 
 /**
  * Declarative settings (Obsidian 1.13+), so every setting shows up in Obsidian's settings search.
- * Definitions are rebuilt by `update()` whenever records, categories or the lock state change.
+ * Definitions are rebuilt by `update()` whenever records, tags, categories or the lock state change.
  */
 export class TrackerSettingTab extends PluginSettingTab {
 	constructor(
@@ -45,60 +48,159 @@ export class TrackerSettingTab extends PluginSettingTab {
 	getSettingDefinitions(): SettingDefinitionItem[] {
 		return [
 			this.categoriesGroup(),
+			this.tagsGroup(),
+			this.tasksGroup(),
+			{ type: "group", heading: "Notes", items: this.noteItems() },
 			{ type: "group", heading: "Privacy and storage", items: this.privacyItems() },
 			{ type: "group", heading: "Encryption", items: this.encryptionItems() },
 			{ type: "group", heading: "Data", items: this.dataItems() },
 		];
 	}
 
-	// ── Categories ──────────────────────────────────────────────────────────
+	// ── Tags and categories ─────────────────────────────────────────────────
 
-	private categoriesGroup(): SettingDefinitionItem {
-		const store = this.plugin.store;
-		if (store.locked) {
-			return {
-				type: "group",
-				heading: "Categories",
-				items: [
-					{
-						name: "Categories are encrypted",
-						desc: "Unlock to see and manage your categories and filters.",
-						render: (s) => {
-							s.addButton((b) =>
-								b
-									.setButtonText("Unlock")
-									.setCta()
-									.onClick(() => void this.plugin.ensureUnlocked()),
-							);
-						},
+	private lockedGroup(heading: string): SettingDefinitionItem {
+		return {
+			type: "group",
+			heading,
+			items: [
+				{
+					name: `${heading} are encrypted`,
+					desc: "Unlock to see and manage your tags, categories and filters.",
+					render: (s) => {
+						s.addButton((b) =>
+							b
+								.setButtonText("Unlock")
+								.setCta()
+								.onClick(() => void this.plugin.ensureUnlocked()),
+						);
 					},
-				],
-			};
-		}
-		const cats = this.plugin.categories;
+				},
+			],
+		};
+	}
+
+	/** Undo what a row added: Obsidian reuses the row element across re-renders. */
+	private withMenu(row: Setting, onMenu: (e: MouseEvent) => void): () => void {
+		const el = row.settingEl;
+		const handler = (e: MouseEvent) => {
+			e.preventDefault();
+			onMenu(e);
+		};
+		el.addEventListener("contextmenu", handler);
+		return () => el.removeEventListener("contextmenu", handler);
+	}
+
+	private tagsGroup(): SettingDefinitionItem {
+		const store = this.plugin.store;
+		if (store.locked) return this.lockedGroup("Tags");
+		const tags = byName(this.plugin.tags);
 		const items: SettingDefinition[] = [];
-		if (!cats.length) {
+		if (!tags.length) {
 			items.push({
-				name: "No categories yet",
-				desc: "Every imported email goes to Uncategorized until you add one. Use + above to add a category.",
+				name: "No tags yet",
+				desc: "Emails stay Untagged until a tag's filter matches. Use + to add one.",
 				searchable: false,
 			});
 		} else {
 			items.push({
-				name: "About categories",
-				desc: "A category ticked under several parents appears under each of them. Right-click a row for more options.",
+				name: "About tags",
+				desc: "A tag's filter picks its emails; an email can have several. Right-click a row for more.",
 				searchable: false,
 			});
-			const count = (id: string) => store.records.filter((r) => r.paths.some((p) => p.includes(id))).length;
-			const walk = (parentId: string | null, chain: string[]) => {
-				for (const c of childrenOf(cats, parentId)) {
-					if (chain.includes(c.id)) continue;
-					const path = [...chain, c.id];
-					items.push(this.categoryRow(c, parentId, path, count(c.id)));
-					walk(c.id, path);
-				}
-			};
-			walk(null, []);
+			for (const t of tags) items.push(this.tagRow(t, store.records.filter((r) => r.tags.includes(t.id)).length));
+		}
+		return {
+			type: "group",
+			heading: "Tags",
+			cls: "ett-cat-tree",
+			extraButtons: [
+				(b) =>
+					b
+						.setIcon("plus")
+						.setTooltip("Add tag")
+						.onClick(() => new TagModal(this.plugin).open()),
+			],
+			items,
+		};
+	}
+
+	private tagRow(t: Tag, emails: number): SettingDefinition {
+		const rule = t.rule;
+		const parts = [
+			rule.anyOf.length && `any of ${rule.anyOf.length} keywords`,
+			rule.allOf.length && `all of ${rule.allOf.length}`,
+			rule.noneOf.length && `${rule.noneOf.length} excluded`,
+			rule.senders.length && `${rule.senders.length} senders`,
+			rule.domains.length && `${rule.domains.length} domains`,
+		].filter(Boolean);
+		const cats = categoriesOfTag(this.plugin.categories, t.id).map((c) => c.name);
+		const needs = t.requires.map((id) => this.plugin.tags.find((x) => x.id === id)?.name).filter(Boolean);
+		const extras = [cats.length && `in ${cats.join(", ")}`, needs.length && `only with ${needs.join(" or ")}`].filter(Boolean) as string[];
+		return {
+			name: t.name,
+			desc: [`${emails} emails`, parts.join(", ") || "added by hand (no filter)", ...extras].join(" · "),
+			render: (row) => {
+				row.addExtraButton((b) =>
+					b
+						.setIcon("pencil")
+						.setTooltip("Edit")
+						.onClick(() => new TagModal(this.plugin, { tag: t }).open()),
+				).addExtraButton((b) =>
+					b
+						.setIcon("trash-2")
+						.setTooltip("Delete")
+						.onClick(() => confirmDeleteTag(this.plugin, t)),
+				);
+				// Tags show as pills everywhere, so they read as smaller than categories.
+				row.nameEl.empty();
+				tagPill(row.nameEl, t);
+				return this.withMenu(row, (e) => openTagMenu(e, this.plugin, t, null));
+			},
+		};
+	}
+
+	private categoriesGroup(): SettingDefinitionItem {
+		const store = this.plugin.store;
+		if (store.locked) return this.lockedGroup("Categories");
+		const cats = byName(this.plugin.categories);
+		const items: SettingDefinition[] = [];
+		if (!cats.length) {
+			items.push({
+				name: "No categories yet",
+				desc: "Categories group tags, e.g. Acme and Weekly Digest under Newsletters. Use + to add one.",
+				searchable: false,
+			});
+		}
+		for (const c of cats) {
+			const tags = tagsOfCategory(this.plugin.tags, c);
+			const emails = store.records.filter((r) => inCategory(r, c)).length;
+			items.push({
+				name: c.name,
+				desc: `${emails} emails${tags.length ? "" : " · no tags yet"}`,
+				render: (row) => {
+					row.settingEl.addClass("ett-setting-category");
+					if (tags.length) {
+						const pills = row.descEl.createDiv({ cls: "ett-pill-row" });
+						for (const t of tags) tagPill(pills, t);
+					}
+					row
+						.addExtraButton((b) =>
+							b
+								.setIcon("pencil")
+								.setTooltip("Edit")
+								.onClick(() => new CategoryModal(this.plugin, { category: c }).open()),
+						)
+						.addExtraButton((b) =>
+							b
+								.setIcon("trash-2")
+								.setTooltip("Delete")
+								.onClick(() => confirmDeleteCategory(this.plugin, c)),
+						);
+					row.nameEl.prepend(categoryDot(row.nameEl, c.color));
+					return this.withMenu(row, (e) => openCategoryMenu(e, this.plugin, c));
+				},
+			});
 		}
 		return {
 			type: "group",
@@ -109,65 +211,124 @@ export class TrackerSettingTab extends PluginSettingTab {
 					b
 						.setIcon("plus")
 						.setTooltip("Add category")
-						.onClick(() => new CategoryModal(this.plugin, { parentId: null }).open()),
+						.onClick(() => new CategoryModal(this.plugin).open()),
 			],
 			items,
 		};
 	}
 
-	private categoryRow(c: Category, parentId: string | null, path: string[], emails: number): SettingDefinition {
-		const rule = c.rule;
-		const parts = [
-			rule.anyOf.length && `any of ${rule.anyOf.length} keywords`,
-			rule.allOf.length && `all of ${rule.allOf.length}`,
-			rule.noneOf.length && `${rule.noneOf.length} excluded`,
-			rule.senders.length && `${rule.senders.length} senders`,
-			rule.domains.length && `${rule.domains.length} domains`,
-		].filter(Boolean);
-		const extras = [c.trackAsTask && "task", c.parentIds.length > 1 && `shared by ${c.parentIds.length} parents`].filter(Boolean);
-		return {
-			// The full path keeps rows unique when a category sits under several parents,
-			// and tells search results apart. The row itself shows the short name.
-			name: pathLabel(this.plugin.categories, path),
-			desc: [`${emails} emails`, parts.join(", ") || "group (no filter)", ...extras].join(" · "),
-			render: (row) => {
-				row.setName(c.name)
-					.addExtraButton((b) =>
-						b
-							.setIcon("plus")
-							.setTooltip("Add child category")
-							.onClick(() => new CategoryModal(this.plugin, { parentId: c.id }).open()),
-					)
-					.addExtraButton((b) =>
-						b
-							.setIcon("pencil")
-							.setTooltip("Edit")
-							.onClick(() => new CategoryModal(this.plugin, { category: c }).open()),
-					)
-					.addExtraButton((b) =>
-						b
-							.setIcon("trash-2")
-							.setTooltip("Delete")
-							.onClick(() => confirmDeleteCategory(this.plugin, c)),
-					);
-				row.nameEl.prepend(swatch(row.nameEl, c.color));
-				taskIcon(row.nameEl, c);
-				// The row element is reused across re-renders, so undo what was added to it.
-				const el = row.settingEl;
-				const onMenu = (e: MouseEvent) => {
-					e.preventDefault();
-					openCategoryMenu(e, this.plugin, c, parentId);
-				};
-				el.addClass("ett-setting-nested");
-				el.setCssProps({ "--ett-depth": String(path.length - 1) });
-				el.addEventListener("contextmenu", onMenu);
-				return () => {
-					el.removeEventListener("contextmenu", onMenu);
-					el.removeClass("ett-setting-nested");
-					el.setCssProps({ "--ett-depth": "" });
-				};
-			},
+	// ── Tasks ──────────────────────────────────────────────────────────────
+
+	private tasksGroup(): SettingDefinitionItem {
+		if (this.plugin.store.locked) return this.lockedGroup("Tasks");
+		const current = () => this.plugin.store.taskSettings;
+		const parse = (v: string) => [...new Set(v.split(/[,\n]/).map((x) => x.trim()).filter(Boolean))];
+		const save = (change: (t: TaskSettings) => void) => {
+			const next = structuredClone(current());
+			change(next);
+			void this.plugin.saveTaskSettings(next).then((lines) => {
+				if (lines.length) new Notice(lines.join("\n"), 8000);
+			});
 		};
+		/** A comma-separated list, saved when you leave the field. */
+		const list = (get: (t: TaskSettings) => string[], set: (t: TaskSettings, v: string[]) => void, placeholder: string, area = true) => (s: Setting) => {
+			const bind = (input: HTMLInputElement | HTMLTextAreaElement) => {
+				input.value = get(current()).join(", ");
+				input.placeholder = placeholder;
+				input.addEventListener("blur", () => {
+					const v = parse(input.value);
+					if (v.join("|") !== get(current()).join("|")) save((t) => set(t, v));
+				});
+			};
+			if (area) {
+				s.addTextArea((ta) => {
+					ta.inputEl.rows = 2;
+					bind(ta.inputEl);
+				});
+			} else s.addText((t) => bind(t.inputEl));
+		};
+		return {
+			type: "group",
+			heading: "Tasks",
+			items: [
+				{
+					name: "About tasks",
+					desc:
+						"Defaults for all tasks; give one task its own filter with Edit task. The longest phrase wins (“not resolved” beats " +
+						"“resolved”), and quoted replies are ignored. Past emails are rechecked by subject and keywords only; drop one in again to rescan its body.",
+					searchable: false,
+				},
+				{
+					name: "Task ID labels",
+					desc: "Text before an ID, e.g. Job# finds “Job# 20117”. Each new ID starts a task; later emails with it join. Comma-separated.",
+					render: list((t) => t.idLabels, (t, v) => (t.idLabels = v), "Job#, ticket #", false),
+				},
+				{
+					name: "Show emails after import",
+					desc:
+						"Preview dropped emails so you can highlight an ID or phrase and right-click to track it. The text isn't saved. " +
+						"On the dashboard, drop on the top half to preview, the bottom half to just import.",
+					control: { type: "toggle", key: "previewOnImport" },
+				},
+				{
+					name: "Default: mark done when an email says",
+					desc: "",
+					render: list((t) => t.statusRules.done, (t, v) => (t.statusRules.done = v), DEFAULT_STATUS_RULES.done.join(", ")),
+				},
+				{
+					name: "Default: mark waiting when an email says",
+					desc: "",
+					render: list((t) => t.statusRules.waiting, (t, v) => (t.statusRules.waiting = v), DEFAULT_STATUS_RULES.waiting.join(", ")),
+				},
+				{
+					name: "Default: reopen when an email says",
+					desc: "",
+					render: list((t) => t.statusRules.open, (t, v) => (t.statusRules.open = v), DEFAULT_STATUS_RULES.open.join(", ")),
+				},
+			],
+		};
+	}
+
+	// ── Notes ──────────────────────────────────────────────────────────────
+
+	private noteItems(): SettingDefinition[] {
+		const text = (key: "noteFolder" | "noteTemplate", placeholder: string) => (s: Setting) => {
+			s.addText((t) => {
+				t.setPlaceholder(placeholder).setValue(this.plugin.settings[key]);
+				// Save when you leave the field, so a half-typed path isn't used.
+				t.inputEl.addEventListener("blur", () => {
+					const v = t.getValue().trim().replace(/^\/+|\/+$/g, "");
+					if (v.split("/").includes("..")) {
+						new Notice("Use a folder inside this vault.");
+						return;
+					}
+					if (key === "noteTemplate" && v && !/\.md$/i.test(v)) {
+						new Notice("The template must be a note, ending in .md.");
+						return;
+					}
+					this.plugin.settings[key] = v;
+					void this.plugin.saveSettings();
+				});
+			});
+		};
+		return [
+			{
+				name: "About notes",
+				desc: "Link notes to a task, or to a tag to show them on all its tasks. Links follow renames. Notes aren't encrypted.",
+				searchable: false,
+			},
+			{ name: "Folder for new notes", desc: "Leave empty for the vault root.", render: text("noteFolder", "Task notes") },
+			{
+				name: "Template",
+				desc: "Optional. Can use {{title}}, {{task}}, {{tags}} and {{date}}.",
+				render: text("noteTemplate", "Templates/Task note.md"),
+			},
+			{
+				name: "Write tasks and tags into linked notes",
+				desc: "Adds email-tracker-tasks or email-tracker-tags to the note's frontmatter for search and queries.",
+				control: { type: "toggle", key: "noteFrontmatter" },
+			},
+		];
 	}
 
 	// ── Privacy ─────────────────────────────────────────────────────────────
@@ -177,23 +338,23 @@ export class TrackerSettingTab extends PluginSettingTab {
 			{
 				name: "What is stored",
 				desc:
-					"Email bodies, recipients and attachments are never saved. The plugin never connects to the internet, " +
-					`never uses the clipboard, and only reads the email files you give it. Categories and records are stored in ${this.plugin.pluginDir()}/records.json inside this vault.`,
+					"Never saved: email bodies, recipients, attachments, or numbers other than task IDs. No internet access, " +
+					`and the clipboard is only written when you click a subject. Data lives in ${this.plugin.pluginDir()}/records.json.`,
 				searchable: false,
 			},
 			{
 				name: "Store subject lines",
-				desc: "Helps you find the original email. Turn off to keep only sender, date and keywords for new imports.",
+				desc: "Helps find the original email. Off: new imports keep only sender, date and keywords.",
 				control: { type: "toggle", key: "storeSubject" },
 			},
 			{
 				name: "Keywords kept per email",
-				desc: "Single words (no numbers) used to re-run filters on past emails. Set to zero to keep none.",
+				desc: "Words (no numbers) kept so filters can re-run on past emails. 0 keeps none.",
 				control: { type: "slider", key: "keywordCount", min: 0, max: 50, step: 1 },
 			},
 			{
 				name: "Gmail search links",
-				desc: "Adds a button that opens Gmail in your browser, searching for the email by its message ID. Only opens when you click it.",
+				desc: "On: clicking a subject opens the message in Gmail. Off: it copies Outlook search text instead.",
 				control: { type: "toggle", key: "gmailLinks" },
 			},
 		];
@@ -206,9 +367,7 @@ export class TrackerSettingTab extends PluginSettingTab {
 		const s = this.plugin.settings;
 		const intro: SettingDefinition = {
 			name: "About encryption",
-			desc:
-				"Encrypts records.json, including your categories and filters (AES-256-GCM). Explorer can still see the file, " +
-				"but its contents are unreadable without your passphrase or recovery key. You unlock once per session.",
+			desc: "Encrypts records.json, filters included (AES-256-GCM). Unlock once per session with your passphrase or recovery key.",
 			searchable: false,
 		};
 
@@ -218,8 +377,8 @@ export class TrackerSettingTab extends PluginSettingTab {
 				{
 					name: "Encryption was on",
 					desc:
-						"records.json is now unencrypted or missing. If you didn't turn encryption off, the file may have been " +
-						"replaced, e.g. by a sync conflict or an old backup. Restore it, or turn encryption on again below.",
+						"records.json is now unencrypted or missing, perhaps replaced by a sync conflict or old backup. " +
+						"Restore it, or turn encryption on again below.",
 					visible: () => this.plugin.settings.encryptionExpected,
 					render: (row) => {
 						row.addButton((b) =>
@@ -277,8 +436,8 @@ export class TrackerSettingTab extends PluginSettingTab {
 			{
 				name: "Recovery key",
 				desc: created
-					? `Created ${new Date(created).toLocaleDateString()}. Use it if you forget your passphrase. If you lose both, the data can't be recovered.`
-					: "Not set. Without one, a forgotten passphrase means the data is gone.",
+					? `Created ${new Date(created).toLocaleDateString()}. Unlocks if you forget your passphrase; lose both and the data is gone.`
+					: "Not set. Forget your passphrase and the data is gone.",
 				render: (row) => {
 					if (store.locked) return created ? undefined : warnDesc(row);
 					row.addButton((b) => {
@@ -363,7 +522,7 @@ export class TrackerSettingTab extends PluginSettingTab {
 				submitLabel: "Turn on encryption",
 				intro:
 					`Use at least ${MIN_LENGTH} characters; a few unrelated words work well. ` +
-					"Once encryption is on, any unencrypted backup copies of the tracker file in the plugin folder are deleted.",
+					"Unencrypted backups in the plugin folder will be deleted.",
 			},
 		).open();
 	}
@@ -392,25 +551,27 @@ export class TrackerSettingTab extends PluginSettingTab {
 		return [
 			{
 				name: "Drop diagnostics",
-				desc: "Shows the file names, types and sizes a drop contains. Useful if dragging from Outlook doesn't work.",
+				desc: "Lists the file names, types and sizes in a drop. Useful if dragging from Outlook fails.",
 				control: { type: "toggle", key: "dropDiagnostics" },
 			},
 			{
 				name: "Export to CSV",
-				desc: "Writes all records to a CSV file in the vault root. The file is not encrypted.",
+				desc: "Writes all records to an unencrypted CSV in the vault root.",
 				render: (row) => {
 					row.addButton((b) => b.setButtonText("Export").onClick(() => void this.plugin.exportCsv()));
 				},
 			},
 			{
-				name: "Delete all records",
-				desc: store.locked ? "Unlock first." : `Removes all ${store.records.length} tracked emails. Categories are kept.`,
+				name: "Reset everything",
+				desc: store.locked
+					? "Unlock first."
+					: `Deletes all ${store.records.length} tracked emails and their tasks, every tag, category and filter, and puts preferences back to their defaults. Encryption and your passphrase stay.`,
 				render: (row) => {
 					row.addButton((b) =>
 						b
-							.setButtonText("Delete all")
+							.setButtonText("Reset everything…")
 							.setDestructive()
-							.onClick(() => void this.plugin.confirmPurge()),
+							.onClick(() => void this.plugin.confirmResetEverything()),
 					);
 				},
 			},

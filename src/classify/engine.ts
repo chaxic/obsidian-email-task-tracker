@@ -1,72 +1,104 @@
-import type { Category, CategoryPath, EmailRecord } from "../types";
-import { evaluateRule, hasConditions, unique, type MatchInput, type RuleResult } from "./rules";
+import type { Category, EmailRecord, Tag } from "../types";
+import { evaluateRule, hasConditions, unique, type MatchInput } from "./rules";
 
 export interface Classification {
-	paths: CategoryPath[];
+	/** Ids of the tags whose filters matched. */
+	tags: string[];
 	matchedKeywords: string[];
 }
 
-const MAX_DEPTH = 16;
-
-export function childrenOf(categories: Category[], parentId: string | null): Category[] {
-	return categories
-		.filter((c) => (parentId === null ? c.parentIds.length === 0 : c.parentIds.includes(parentId)))
-		.sort((a, b) => a.name.localeCompare(b.name));
+export function byName<T extends { name: string }>(items: T[]): T[] {
+	return [...items].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /**
- * Walk every route down the category tree.
- * - A category whose filter has conditions that fail blocks its child categories on that route.
- * - A category with no conditions is a group: it passes through but never matches by itself.
- * - A category whose conditions match records the route to it.
- * Only the longest routes are returned; [software, unity] already implies Software.
+ * Every tag's filter is checked on its own; a tag with no conditions never matches by
+ * itself (you add it by hand). Then tags whose "only when also tagged" isn't met are dropped.
  */
-export function classify(categories: Category[], input: MatchInput): Classification {
-	const results = new Map<string, RuleResult>();
-	const evaluate = (c: Category) => {
-		let r = results.get(c.id);
-		if (!r) results.set(c.id, (r = evaluateRule(c.rule, input)));
-		return r;
-	};
-
-	const found: CategoryPath[] = [];
-	const matched: string[] = [];
-	const walk = (cat: Category, chain: CategoryPath) => {
-		if (chain.includes(cat.id) || chain.length >= MAX_DEPTH) return;
-		const gated = hasConditions(cat.rule);
-		const r = gated ? evaluate(cat) : null;
-		if (gated && !r!.matched) return;
-		const here = [...chain, cat.id];
-		if (r?.matched) {
-			found.push(here);
-			matched.push(...r.keywords);
-		}
-		for (const child of childrenOf(categories, cat.id)) walk(child, here);
-	};
-	for (const root of childrenOf(categories, null)) walk(root, []);
-
-	return { paths: longestPaths(found), matchedKeywords: unique(matched) };
+export function classify(tags: Tag[], input: MatchInput, previous: string[] = []): Classification {
+	const hits = new Map<string, string[]>();
+	for (const t of tags) {
+		if (!hasConditions(t.rule)) continue;
+		const r = evaluateRule(t.rule, input);
+		// A condition on the body or recipients can't be checked on a stored email: it keeps the tag it had at import.
+		if (r.matched && (!r.unknown || previous.includes(t.id))) hits.set(t.id, r.keywords);
+	}
+	const kept = applyRequires(tags, new Set(hits.keys()));
+	const ids = tags.filter((t) => kept.has(t.id)).map((t) => t.id);
+	return { tags: ids, matchedKeywords: unique(ids.flatMap((id) => hits.get(id) ?? [])) };
 }
 
-/** Drop paths that are a prefix of another path, and duplicates. */
-export function longestPaths(paths: CategoryPath[]): CategoryPath[] {
-	const keys = new Set<string>();
-	const out: CategoryPath[] = [];
-	for (const p of paths) {
-		const key = p.join("/");
-		if (keys.has(key)) continue;
-		const isPrefix = paths.some((q) => q.length > p.length && p.every((id, i) => q[i] === id));
-		if (!isPrefix) {
-			keys.add(key);
-			out.push(p);
+/** Drop tags that need another tag the email doesn't have, until nothing more drops. */
+export function applyRequires(tags: Tag[], ids: Set<string>): Set<string> {
+	const byId = new Map(tags.map((t) => [t.id, t]));
+	const out = new Set(ids);
+	let changed = true;
+	while (changed) {
+		changed = false;
+		for (const id of out) {
+			const req = byId.get(id)?.requires ?? [];
+			if (req.length && !req.some((r) => r !== id && out.has(r))) {
+				out.delete(id);
+				changed = true;
+			}
 		}
 	}
 	return out;
 }
 
-export function samePaths(a: CategoryPath[], b: CategoryPath[]): boolean {
-	const key = (ps: CategoryPath[]) => ps.map((p) => p.join("/")).sort().join("|");
-	return key(a) === key(b);
+/** An email's tags: what its filters give, less the ones you took off it by hand, plus the ones you put on it. */
+export function withHandTags(record: Pick<EmailRecord, "tagsAdded" | "tagsRemoved">, auto: string[]): string[] {
+	const removed = new Set(record.tagsRemoved ?? []);
+	return unique([...auto.filter((t) => !removed.has(t)), ...(record.tagsAdded ?? [])]);
+}
+
+/**
+ * The tags its filters gave a stored email, for checking them again: a body condition can't be
+ * checked on a stored email, so it keeps what it had. Tags taken off by hand count, so they come
+ * back if you change your mind.
+ */
+export function filterTagsOf(record: EmailRecord): string[] {
+	const added = new Set(record.tagsAdded ?? []);
+	return unique([...record.tags.filter((t) => !added.has(t)), ...(record.tagsRemoved ?? [])]);
+}
+
+/**
+ * Put a tag on an email by hand (on) or take it off (off). A tag its filters give needs no change
+ * by hand to be on, only to be off, and the other way round; so undoing one just clears it.
+ */
+export function changeHandTag(record: EmailRecord, tagId: string, on: boolean): void {
+	const fromFilters = filterTagsOf(record).includes(tagId);
+	const added = (record.tagsAdded ?? []).filter((t) => t !== tagId);
+	const removed = (record.tagsRemoved ?? []).filter((t) => t !== tagId);
+	if (on && !fromFilters) added.push(tagId);
+	if (!on && fromFilters) removed.push(tagId);
+	const auto = filterTagsOf(record);
+	if (added.length) record.tagsAdded = added;
+	else delete record.tagsAdded;
+	if (removed.length) record.tagsRemoved = removed;
+	else delete record.tagsRemoved;
+	record.tags = withHandTags(record, auto);
+}
+
+/** Was this tag put on (or taken off) the email by hand? */
+export function handTag(record: EmailRecord, tagId: string): "added" | "removed" | null {
+	if (record.tagsAdded?.includes(tagId)) return "added";
+	if (record.tagsRemoved?.includes(tagId)) return "removed";
+	return null;
+}
+
+/** Does the email have changes to its tags by hand? */
+export function hasHandTags(record: EmailRecord): boolean {
+	return !!(record.tagsAdded?.length || record.tagsRemoved?.length);
+}
+
+/** The tags an email gets from its filters, now, from what was stored. */
+export function storedFilterTags(tags: Tag[], record: EmailRecord): Classification {
+	return classify(tags, inputFromRecord(record), filterTagsOf(record));
+}
+
+export function sameTags(a: string[], b: string[]): boolean {
+	return a.length === b.length && [...a].sort().join("|") === [...b].sort().join("|");
 }
 
 /**
@@ -79,121 +111,107 @@ export function inputFromRecord(record: EmailRecord): MatchInput {
 		body: [...record.keywords, ...record.matchedKeywords].join("\n"),
 		fromAddress: record.from,
 		fromName: "",
+		stored: true,
 	};
 }
 
-/** Every category id a record counts under. */
-export function idsOf(record: EmailRecord): Set<string> {
-	return new Set(record.paths.flat());
+export function hasTag(record: EmailRecord, tagId: string): boolean {
+	return record.tags.includes(tagId);
 }
 
-export function inCategory(record: EmailRecord, id: string): boolean {
-	return record.paths.some((p) => p.includes(id));
+export function inCategory(record: EmailRecord, category: Category): boolean {
+	return record.tags.some((id) => category.tagIds.includes(id));
 }
 
-export function isUncategorized(record: EmailRecord): boolean {
-	return record.paths.length === 0;
+export function isUntagged(record: EmailRecord): boolean {
+	return record.tags.length === 0;
 }
 
-export function pathLabel(categories: Category[], path: CategoryPath): string {
-	if (!path.length) return "Uncategorized";
-	const byId = new Map(categories.map((c) => [c.id, c.name]));
-	return path.map((id) => byId.get(id) ?? "?").join(" › ");
+/** The category's tags, by name. */
+export function tagsOfCategory(tags: Tag[], category: Category): Tag[] {
+	return byName(tags.filter((t) => category.tagIds.includes(t.id)));
 }
 
-/** "Unity (in Gaming, Software)" — a name that stays clear when a category is shared. */
-export function categoryDisplayName(categories: Category[], id: string): string {
-	const cat = categories.find((c) => c.id === id);
-	if (!cat) return "?";
-	const parents = cat.parentIds.map((p) => categories.find((c) => c.id === p)?.name).filter(Boolean);
-	return parents.length ? `${cat.name} (in ${parents.join(", ")})` : cat.name;
+/** Categories the tag sits in, by name. */
+export function categoriesOfTag(categories: Category[], tagId: string): Category[] {
+	return byName(categories.filter((c) => c.tagIds.includes(tagId)));
 }
 
-export function sortedByDisplayName(categories: Category[]): Category[] {
-	return [...categories].sort((a, b) => categoryDisplayName(categories, a.id).localeCompare(categoryDisplayName(categories, b.id)));
+/** Tags that aren't in any category: they show at the top level. */
+export function ungroupedTags(tags: Tag[], categories: Category[]): Tag[] {
+	const grouped = new Set(categories.flatMap((c) => c.tagIds));
+	return byName(tags.filter((t) => !grouped.has(t.id)));
 }
 
-export function recordLabel(categories: Category[], record: EmailRecord): string {
-	return record.paths.length ? record.paths.map((p) => pathLabel(categories, p)).join("; ") : "Uncategorized";
+/** The record's tags, by name. */
+export function tagsOfRecord(tags: Tag[], record: EmailRecord): Tag[] {
+	return byName(tags.filter((t) => record.tags.includes(t.id)));
 }
 
-/** Every placement of every category, e.g. [gaming], [gaming, unity], [software, unity]. */
-export function allPaths(categories: Category[]): CategoryPath[] {
-	const out: CategoryPath[] = [];
-	const walk = (cat: Category, chain: CategoryPath) => {
-		if (chain.includes(cat.id) || chain.length >= MAX_DEPTH) return;
-		const here = [...chain, cat.id];
-		out.push(here);
-		for (const child of childrenOf(categories, cat.id)) walk(child, here);
-	};
-	for (const root of childrenOf(categories, null)) walk(root, []);
-	return out;
+/** Categories the record is in through any of its tags, by name. */
+export function categoriesOfRecord(categories: Category[], record: EmailRecord): Category[] {
+	return byName(categories.filter((c) => inCategory(record, c)));
 }
 
-/** The category and everything below it, through any parent. */
-export function subtreeIds(categories: Category[], id: string): Set<string> {
-	const ids = new Set([id]);
-	let grew = true;
-	while (grew) {
-		grew = false;
-		for (const c of categories) {
-			if (!ids.has(c.id) && c.parentIds.some((p) => ids.has(p))) {
-				ids.add(c.id);
-				grew = true;
-			}
-		}
-	}
-	return ids;
+export function recordLabel(tags: Tag[], record: EmailRecord): string {
+	const names = tagsOfRecord(tags, record).map((t) => t.name);
+	return names.length ? names.join(", ") : "Untagged";
 }
 
-/**
- * Set both directions for one category: its parents, and which categories sit
- * directly under it. Children keep their other parents. Returns a new list.
- */
-export function applyRelationships(categories: Category[], id: string, parentIds: string[], childIds: string[]): Category[] {
-	const children = new Set(childIds);
-	return categories.map((c) => {
-		if (c.id === id) return { ...c, parentIds: [...new Set(parentIds)] };
-		const has = c.parentIds.includes(id);
-		if (children.has(c.id) && !has) return { ...c, parentIds: [...c.parentIds, id] };
-		if (!children.has(c.id) && has) return { ...c, parentIds: c.parentIds.filter((p) => p !== id) };
-		return c;
-	});
+/** Another item of the same kind with this name (ignoring case), if any. */
+export function findNameClash<T extends { id: string; name: string }>(items: T[], id: string, name: string): T | null {
+	const n = name.trim().toLowerCase();
+	return items.find((i) => i.id !== id && i.name.trim().toLowerCase() === n) ?? null;
 }
 
-/** True if any category is (indirectly) its own parent. */
-export function hasCycle(categories: Category[]): boolean {
-	const byId = new Map(categories.map((c) => [c.id, c]));
-	const state = new Map<string, 1 | 2>();
-	const visit = (id: string): boolean => {
-		if (state.get(id) === 2) return false;
-		if (state.get(id) === 1) return true;
-		state.set(id, 1);
-		for (const p of byId.get(id)?.parentIds ?? []) if (byId.has(p) && visit(p)) return true;
-		state.set(id, 2);
-		return false;
-	};
-	return categories.some((c) => visit(c.id));
+// ── Sidebar and chart selection keys ────────────────────────────────────
+
+export const ALL_KEY = "__all__";
+export const UNTAGGED_KEY = "__uncategorized__";
+
+export const tagKey = (id: string): string => `tag:${id}`;
+export const catKey = (id: string): string => `cat:${id}`;
+
+export type Selection = { kind: "all" } | { kind: "untagged" } | { kind: "tag"; id: string } | { kind: "cat"; id: string };
+
+export function parseKey(key: string): Selection {
+	if (key.startsWith("tag:")) return { kind: "tag", id: key.slice(4) };
+	if (key.startsWith("cat:")) return { kind: "cat", id: key.slice(4) };
+	return key === UNTAGGED_KEY ? { kind: "untagged" } : { kind: "all" };
 }
 
-/** Two categories with the same name (ignoring case) under a shared parent, or both top-level. */
-export function findNameClash(categories: Category[], ids: Iterable<string>): [Category, Category] | null {
-	for (const id of ids) {
-		const a = categories.find((c) => c.id === id);
-		if (!a) continue;
-		const b = categories.find(
-			(c) =>
-				c.id !== a.id &&
-				c.name.toLowerCase() === a.name.toLowerCase() &&
-				(a.parentIds.length ? c.parentIds.some((p) => a.parentIds.includes(p)) : c.parentIds.length === 0),
-		);
-		if (b) return [a, b];
-	}
-	return null;
+/** Does the record belong to this sidebar selection? */
+export function inSelectionKey(record: EmailRecord, key: string, categories: Category[]): boolean {
+	const s = parseKey(key);
+	if (s.kind === "all") return true;
+	if (s.kind === "untagged") return isUntagged(record);
+	if (s.kind === "tag") return hasTag(record, s.id);
+	const cat = categories.find((c) => c.id === s.id);
+	return !!cat && inCategory(record, cat);
 }
 
-/** True if giving `id` these parents would make it its own ancestor. */
-export function wouldCreateCycle(categories: Category[], id: string, parentIds: string[]): boolean {
-	const below = subtreeIds(categories, id);
-	return parentIds.some((p) => below.has(p));
+/** Tag ids a selection covers; null = every tag. */
+export function tagIdsOfKey(key: string, categories: Category[]): Set<string> | null {
+	const s = parseKey(key);
+	if (s.kind === "all") return null;
+	if (s.kind === "untagged") return new Set();
+	if (s.kind === "tag") return new Set([s.id]);
+	return new Set(categories.find((c) => c.id === s.id)?.tagIds ?? []);
+}
+
+/** "Newsletters", "Acme" or "All emails": what the selection is called. */
+export function keyLabel(key: string, tags: Tag[], categories: Category[]): string {
+	const s = parseKey(key);
+	if (s.kind === "all") return "All emails";
+	if (s.kind === "untagged") return "Untagged";
+	if (s.kind === "tag") return tags.find((t) => t.id === s.id)?.name ?? "?";
+	return categories.find((c) => c.id === s.id)?.name ?? "?";
+}
+
+/** Does the selection still point at something that exists? */
+export function keyExists(key: string, tags: Tag[], categories: Category[]): boolean {
+	const s = parseKey(key);
+	if (s.kind === "tag") return tags.some((t) => t.id === s.id);
+	if (s.kind === "cat") return categories.some((c) => c.id === s.id);
+	return true;
 }

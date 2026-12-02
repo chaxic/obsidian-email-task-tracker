@@ -12,6 +12,8 @@ export function htmlToText(html: string): string {
 		// textContent drops line breaks; keep them so reply headers stay on their own lines.
 		doc.querySelectorAll("br").forEach((el) => el.replaceWith("\n"));
 		doc.querySelectorAll("p, div, li, tr, h1, h2, h3, h4, h5, h6, blockquote, hr").forEach((el) => el.append("\n"));
+		// Keep table cells apart, so a "Status" | "Resolved" row reads as "Status Resolved".
+		doc.querySelectorAll("td, th").forEach((el) => el.append(" "));
 		return collapse(doc.body?.textContent ?? "");
 	}
 	return collapse(
@@ -48,15 +50,25 @@ const REPLY_HEADERS = [
 	/^_{10,}[ \t]*$/m,
 ];
 
-/** Drop quoted reply history so old messages in a thread don't count as new activity. */
-export function stripQuoted(body: string): string {
+/** Where the quoted reply history starts (a reply header such as "On … wrote:"); the length if there's none. */
+export function quotedStart(body: string): number {
 	let end = body.length;
 	for (const re of REPLY_HEADERS) {
 		const m = re.exec(body);
 		if (m && m.index < end) end = m.index;
 	}
+	return end;
+}
+
+/** Does this text start the quoted history, like a reply header? */
+export function isReplyHeader(text: string): boolean {
+	return REPLY_HEADERS.some((re) => re.test(text.trim()));
+}
+
+/** Drop quoted reply history so old messages in a thread don't count as new activity. */
+export function stripQuoted(body: string): string {
 	return body
-		.slice(0, end)
+		.slice(0, quotedStart(body))
 		.split("\n")
 		.filter((line) => !/^\s*>/.test(line))
 		.join("\n");

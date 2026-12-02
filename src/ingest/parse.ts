@@ -1,6 +1,7 @@
-import PostalMime from "postal-mime";
+import PostalMime, { type Address } from "postal-mime";
 import MsgReader from "@kenjiuno/msgreader";
 import { htmlToText } from "./text";
+import { htmlFromCompressedRtf } from "./rtf";
 
 /** In-memory view of an email. Never persisted. */
 export interface ParsedEmail {
@@ -11,6 +12,22 @@ export interface ParsedEmail {
 	fromName: string;
 	date: Date | null;
 	body: string;
+	/** The HTML version, if there is one: only shown (cleaned) in the import preview, never stored. */
+	html?: string;
+	/** Recipients as "Name <address>": only shown in the import preview, never stored. */
+	to?: string[];
+	cc?: string[];
+}
+
+function mailbox(name: string | undefined, address: string | undefined): string {
+	const a = (address ?? "").trim();
+	const n = (name ?? "").trim().replace(/^["']|["']$/g, "");
+	return n && a && n.toLowerCase() !== a.toLowerCase() ? `${n} <${a}>` : a || n;
+}
+
+/** postal-mime addresses, with groups unwrapped. */
+function addressList(list: Address[] | undefined): string[] {
+	return (list ?? []).flatMap((a) => (a.group ? a.group.map((m) => mailbox(m.name, m.address)) : [mailbox(a.name, a.address)])).filter(Boolean);
 }
 
 const OLE_MAGIC = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
@@ -41,6 +58,9 @@ async function parseEml(data: ArrayBuffer): Promise<ParsedEmail> {
 		fromName: from?.name ?? "",
 		date: toDate(email.date),
 		body,
+		html: email.html || undefined,
+		to: addressList(email.to),
+		cc: addressList(email.cc),
 	};
 }
 
@@ -50,11 +70,11 @@ function parseMsg(data: ArrayBuffer): ParsedEmail {
 	const headerFrom = /^From:.*?<([^>\s]+@[^>\s]+)>/im.exec(headers)?.[1];
 	// Exchange senders often carry an X.500 path in senderEmail; prefer a real SMTP address.
 	const fromAddress = [msg.senderSmtpAddress, msg.senderEmail, headerFrom].find((a) => a && a.includes("@")) ?? "";
+	// Outlook often keeps an HTML email only inside the compressed RTF body.
+	const html =
+		msg.bodyHtml || (msg.html ? new TextDecoder().decode(msg.html) : "") || (msg.compressedRtf ? (htmlFromCompressedRtf(msg.compressedRtf) ?? "") : "");
 	let body = msg.body ?? "";
-	if (!body.trim()) {
-		const html = msg.bodyHtml ?? (msg.html ? new TextDecoder().decode(msg.html) : "");
-		body = html ? htmlToText(html) : "";
-	}
+	if (!body.trim()) body = html ? htmlToText(html) : "";
 	return {
 		source: "msg",
 		messageId: cleanMessageId(/^Message-ID:\s*(<[^>]+>)/im.exec(headers)?.[1]),
@@ -63,7 +83,17 @@ function parseMsg(data: ArrayBuffer): ParsedEmail {
 		fromName: msg.senderName ?? "",
 		date: toDate(msg.clientSubmitTime ?? msg.messageDeliveryTime ?? msg.creationTime),
 		body,
+		html: html || undefined,
+		to: recipients(msg.recipients, "to"),
+		cc: recipients(msg.recipients, "cc"),
 	};
+}
+
+function recipients(list: { name?: string; email?: string; smtpAddress?: string; recipType?: string }[] | undefined, type: "to" | "cc"): string[] {
+	return (list ?? [])
+		.filter((r) => (r.recipType ?? "to") === type)
+		.map((r) => mailbox(r.name, [r.smtpAddress, r.email].find((a) => a?.includes("@")) ?? ""))
+		.filter(Boolean);
 }
 
 function cleanMessageId(id: string | undefined): string | null {

@@ -1,4 +1,5 @@
-import type { DateGranularity, EmailRecord } from "../types";
+import type { Category, DateGranularity, EmailRecord } from "../types";
+import { UNTAGGED_KEY, catKey, parseKey, tagKey } from "../classify/engine";
 
 /** Start of the bucket (local time) a date falls in, as a sortable key. */
 export function bucketKey(date: Date, granularity: DateGranularity): string {
@@ -40,36 +41,39 @@ export interface Series {
 	values: number[];
 }
 
-export const UNCAT_KEY = "__uncategorized__";
-/** Records sitting at the selected category itself rather than in a child category. */
-export const HERE_KEY = "__here__";
+export const UNCAT_KEY = UNTAGGED_KEY;
 
 /**
- * Which series a record contributes to when looking at `selected`
- * (null = everything). A record in several categories can return several keys.
+ * Which series a record contributes to when looking at the selection `key`:
+ * - everything: one series per category ("cat:<id>"), plus one per tag in no category ("tag:<id>");
+ * - a category: one per tag in it;
+ * - a tag: that tag.
+ * Untagged records are UNCAT_KEY. A record with several tags can return several keys.
  */
-export function seriesKeysFor(record: EmailRecord, selected: string | null): string[] {
-	if (!record.paths.length) return selected === null || selected === UNCAT_KEY ? [UNCAT_KEY] : [];
-	if (selected === UNCAT_KEY) return [];
+export function seriesKeysFor(record: EmailRecord, key: string, categories: Category[]): string[] {
+	const sel = parseKey(key);
+	if (!record.tags.length) return sel.kind === "all" || sel.kind === "untagged" ? [UNCAT_KEY] : [];
+	if (sel.kind === "untagged") return [];
+	if (sel.kind === "tag") return record.tags.includes(sel.id) ? [tagKey(sel.id)] : [];
+	if (sel.kind === "cat") {
+		const cat = categories.find((c) => c.id === sel.id);
+		return cat ? record.tags.filter((id) => cat.tagIds.includes(id)).map(tagKey) : [];
+	}
 	const keys = new Set<string>();
-	for (const p of record.paths) {
-		if (selected === null) {
-			keys.add(p[0]);
-			continue;
-		}
-		const i = p.indexOf(selected);
-		if (i < 0) continue;
-		keys.add(i === p.length - 1 ? HERE_KEY : p[i + 1]);
+	for (const id of record.tags) {
+		const cats = categories.filter((c) => c.tagIds.includes(id));
+		if (cats.length) for (const c of cats) keys.add(catKey(c.id));
+		else keys.add(tagKey(id));
 	}
 	return [...keys];
 }
 
 /** Count records per bucket, split into series by `seriesOf`. */
-export function countByBucket(
-	records: EmailRecord[],
+export function countByBucket<T extends { date: string }>(
+	records: T[],
 	buckets: string[],
 	granularity: DateGranularity,
-	seriesOf: (r: EmailRecord) => string[],
+	seriesOf: (r: T) => string[],
 ): Map<string, number[]> {
 	const index = new Map(buckets.map((b, i) => [b, i]));
 	const out = new Map<string, number[]>();
@@ -125,4 +129,34 @@ export function topSenders(records: EmailRecord[], by: "address" | "domain", lim
 
 export function daysBetween(a: Date, b: Date): number {
 	return Math.max(0, (b.getTime() - a.getTime()) / 86_400_000);
+}
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+
+/** "45m", "3h", "1d 4h", "12d": short enough for a table cell. */
+export function formatDuration(ms: number): string {
+	if (!Number.isFinite(ms) || ms < 0) return "–";
+	if (ms < HOUR) return `${Math.max(1, Math.round(ms / 60_000))}m`;
+	if (ms < DAY) return `${Math.round(ms / HOUR)}h`;
+	const days = Math.floor(ms / DAY);
+	const hours = Math.round((ms - days * DAY) / HOUR);
+	if (days >= 10 || hours === 0) return `${Math.round(ms / DAY)}d`;
+	return hours === 24 ? `${days + 1}d` : `${days}d ${hours}h`;
+}
+
+export function median(values: number[]): number | null {
+	if (!values.length) return null;
+	const s = [...values].sort((a, b) => a - b);
+	const mid = Math.floor(s.length / 2);
+	return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+}
+
+export function mean(values: number[]): number | null {
+	return values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
+}
+
+/** Date and time in the reader's locale, e.g. "22 Nov 2026, 2:05 pm". */
+export function formatDateTime(d: Date): string {
+	return d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }

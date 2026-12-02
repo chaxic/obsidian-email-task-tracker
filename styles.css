@@ -1,11 +1,136 @@
 /* Email Task Tracker: uses Obsidian theme variables so light and dark both work. */
-.ett-dashboard { padding: 16px; display: flex; flex-direction: column; gap: 16px; }
+/* Status colours, in one place; each always comes with its label or a tooltip. */
+body {
+	--ett-open: #ec835a; --ett-waiting: #fab219; --ett-done: #0ca30c;
+	/* One colour per part of an email, for conditions everywhere: chips, summaries, highlights. */
+	--ett-c-subject: var(--color-blue); --ett-c-from: var(--color-pink); --ett-c-to: var(--color-yellow);
+	--ett-c-body: var(--color-purple); --ett-c-any: var(--text-muted);
+}
+.ett-dashboard { --ett-pad: var(--size-4-3); display: flex; flex-direction: column; gap: 12px; container-type: inline-size; }
+/* Beats Obsidian's own view padding: the header sits flush with the top. The pane itself only
+   scrolls when it's too short for the header, charts and a usable list. */
+.workspace-leaf-content[data-type="email-task-tracker-dashboard"] .view-content.ett-dashboard { padding: 0 var(--ett-pad) max(var(--safe-area-inset-bottom, 0px), var(--ett-pad)); }
 .ett-muted { color: var(--text-muted); font-size: var(--font-ui-smaller); }
-.ett-note { margin-bottom: 12px; }
-.ett-empty { color: var(--text-muted); padding: 24px 0; text-align: center; }
+.ett-empty { display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--text-muted); padding: 24px 0; text-align: center; }
+/* Buttons that read as text: accent ones (Clear, Show all time, New tag) and quiet ones (+ Due date,
+   + Add note) that turn accent on hover. */
+button.ett-link-btn { display: inline-flex; align-items: center; gap: 4px; height: auto; padding: 0; border: 0; background: transparent; box-shadow: none; font-size: inherit; font-weight: inherit; cursor: pointer; }
+button.ett-link-btn:hover { background: transparent; }
+button.ett-link-btn:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 2px; border-radius: var(--radius-s); }
+button.ett-link-btn.is-accent { color: var(--text-accent); }
+button.ett-link-btn.is-accent:hover { text-decoration: underline; }
+button.ett-link-btn.is-quiet { color: var(--text-muted); font-size: var(--font-ui-smaller); }
+button.ett-link-btn.is-quiet:hover { color: var(--text-accent); }
+.ett-list-foot { padding: 10px 12px; border-top: 1px solid var(--background-modifier-border); }
 
-.ett-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
-.ett-header h2 { margin: 0; }
+/* Page header: the title (the dropdown that picks what to show) and actions; one row of tabs,
+   Filter, Sort and Search; then the filters in use. */
+.ett-page-head {
+	display: flex; flex-direction: column; gap: 8px;
+	margin: 0 calc(-1 * var(--ett-pad)); padding: var(--ett-pad) var(--ett-pad) 10px;
+	background: var(--background-primary); border-bottom: 1px solid var(--background-modifier-border);
+}
+.ett-page-title-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+button.ett-scope-btn {
+	display: inline-flex; align-items: center; gap: 8px; height: auto; min-width: 0; max-width: 100%; padding: 4px 8px 4px 6px; margin-left: -6px; margin-right: auto;
+	background: transparent; box-shadow: none; border: 1px solid transparent; border-radius: var(--radius-m); color: var(--text-normal); cursor: pointer;
+}
+button.ett-scope-btn:hover, button.ett-scope-btn[aria-expanded="true"] { background: var(--background-modifier-hover); border-color: var(--background-modifier-border); }
+.ett-page-title { font-size: 1.4em; font-weight: var(--font-bold); line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ett-scope-icon, .ett-scope-chevron { display: inline-flex; flex: none; color: var(--text-muted); }
+.ett-scope-icon svg { width: 18px; height: 18px; }
+.ett-scope-chevron svg { width: 16px; height: 16px; }
+.ett-scope-btn .ett-cat-icon svg { width: 18px; height: 18px; }
+.ett-page-title-row .ett-actions { flex: none; gap: 2px; flex-wrap: nowrap; }
+
+.ett-filter-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.ett-filter-chip {
+	display: inline-flex; align-items: center; gap: 2px; padding: 1px 2px 1px 10px; border-radius: 999px;
+	background: var(--background-modifier-active-hover); color: var(--text-normal); font-size: var(--font-ui-small); white-space: nowrap;
+}
+button.ett-filter-chip-x { display: inline-flex; padding: 2px; height: auto; background: transparent; box-shadow: none; color: var(--text-muted); border-radius: var(--radius-s); }
+button.ett-filter-chip-x:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
+.ett-filter-chip-x svg { width: 14px; height: 14px; }
+button.ett-filter-clear { margin-left: 4px; font-size: var(--font-ui-smaller); }
+
+/* One row: tabs as a segmented control, then Filter, Sort and Search as quiet grey controls. */
+.ett-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.ett-tabs { display: inline-flex; flex: none; gap: 2px; padding: 2px; border-radius: var(--radius-m); background: var(--background-modifier-hover); }
+button.ett-tab {
+	display: inline-flex; align-items: center; gap: 6px; height: calc(var(--input-height) - 4px); padding: 0 10px;
+	background: transparent; box-shadow: none; border: 0; border-radius: calc(var(--radius-m) - 2px);
+	color: var(--text-muted); font-size: var(--font-ui-small); cursor: pointer;
+}
+button.ett-tab:hover { color: var(--text-normal); }
+button.ett-tab.is-active { background: var(--background-primary); color: var(--text-normal); font-weight: var(--font-medium); box-shadow: var(--shadow-s); }
+.ett-tab-count { font-size: var(--font-ui-smaller); font-weight: var(--font-normal); color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.ett-tools { display: flex; align-items: center; gap: 6px; flex: 1 1 300px; min-width: 0; justify-content: flex-end; }
+button.ett-tool, button.ett-new {
+	display: inline-flex; align-items: center; gap: 6px; flex: none; height: var(--input-height); padding: 0 10px;
+	border: 0; border-radius: var(--radius-m); box-shadow: none; font-size: var(--font-ui-small); cursor: pointer;
+}
+button.ett-tool { background: var(--background-modifier-hover); color: var(--text-muted); }
+button.ett-tool:hover, button.ett-tool[aria-expanded="true"] { background: var(--background-modifier-active-hover); color: var(--text-normal); }
+button.ett-tool.is-active { color: var(--text-accent); }
+.ett-tool-icon { display: inline-flex; }
+.ett-tool-icon svg { width: 15px; height: 15px; }
+.ett-search { flex: 1 1 140px; min-width: 110px; max-width: 300px; }
+.ett-search .search-input-container { width: 100%; margin: 0; }
+.ett-search input { width: 100%; height: var(--input-height); background: var(--background-modifier-hover); border-color: transparent; font-size: var(--font-ui-small); }
+.ett-search input:hover { background: var(--background-modifier-active-hover); }
+.ett-search input:focus { background: var(--background-primary); }
+.ett-hint { margin-top: -4px; }
+/* Narrow panes: the tools get their own line, and only their icons. */
+@container (max-width: 520px) {
+	.ett-tools { flex-basis: 100%; justify-content: flex-start; }
+	.ett-search { max-width: none; }
+}
+@container (max-width: 400px) {
+	.ett-tool-label { display: none; }
+	button.ett-tool, button.ett-new { padding: 0 8px; }
+}
+
+/* Dropdown panels. */
+.ett-popover {
+	position: fixed; top: var(--ett-pop-top, 0); left: var(--ett-pop-left, 0); z-index: var(--layer-menu, 65);
+	width: max-content; max-width: min(560px, calc(100vw - 16px)); max-height: min(70vh, 560px); overflow-y: auto;
+	padding: 8px; background: var(--background-primary); border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-l); box-shadow: var(--shadow-l);
+}
+.ett-scope-grid { display: grid; grid-template-columns: repeat(2, minmax(220px, 260px)); gap: 2px; }
+@media (max-width: 560px) { .ett-scope-grid { grid-template-columns: minmax(0, 1fr); } }
+button.ett-scope-item {
+	display: flex; align-items: flex-start; gap: 12px; height: auto; padding: 10px 12px; text-align: left; white-space: normal;
+	background: transparent; box-shadow: none; border-radius: var(--radius-m); color: var(--text-normal); cursor: pointer;
+}
+button.ett-scope-item:hover, button.ett-scope-item.is-menu-target { background: var(--background-modifier-hover); }
+button.ett-scope-item.is-selected { background: var(--background-modifier-active-hover); }
+.ett-scope-lead { display: inline-flex; flex: none; padding-top: 1px; color: var(--text-muted); }
+.ett-scope-lead svg { width: 20px; height: 20px; }
+.ett-scope-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.ett-scope-name { display: flex; align-items: baseline; gap: 8px; font-weight: var(--font-semibold); }
+.ett-scope-count { color: var(--text-muted); font-weight: var(--font-normal); font-size: var(--font-ui-smaller); font-variant-numeric: tabular-nums; }
+.ett-scope-desc { color: var(--text-muted); font-size: var(--font-ui-smaller); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ett-scope-check { display: inline-flex; color: var(--interactive-accent); }
+.ett-scope-check svg { width: 16px; height: 16px; }
+.ett-pop-foot { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 8px; padding: 8px 4px 0; border-top: 1px solid var(--background-modifier-border); }
+.ett-pop-foot button { display: inline-flex; align-items: center; gap: 6px; }
+.ett-pop-foot svg { width: 14px; height: 14px; }
+.ett-filter-pop { width: min(400px, calc(100vw - 16px)); }
+.ett-pop-section + .ett-pop-section { margin-top: 2px; padding-top: 10px; border-top: 1px solid var(--background-modifier-border); }
+.ett-pop-section > .ett-pop-heading { margin: 2px 2px 0; }
+.ett-choice-row { margin: 6px 0 8px; }
+.ett-pop-search { width: 100%; margin-bottom: 8px; }
+.ett-pop-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 2px 2px 8px; }
+.ett-pop-heading { font-size: var(--font-ui-smaller); color: var(--text-muted); font-weight: var(--font-medium); }
+.ett-pop-head .ett-link-btn { font-size: var(--font-ui-smaller); }
+.ett-filter-pop .ett-tag-choices { margin: 6px 0 10px; }
+.ett-isolate-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 2px 8px; }
+.ett-isolate-row.is-disabled .ett-isolate-name { color: var(--text-muted); }
+.ett-isolate-name { font-size: var(--font-ui-small); }
+.ett-isolate-desc { font-size: var(--font-ui-smaller); }
+.ett-cat-icon { display: inline-flex; flex: none; color: var(--ett-cat-color, var(--text-muted)); }
+.ett-cat-icon svg { width: 16px; height: 16px; }
 .ett-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .ett-actions button { display: inline-flex; align-items: center; gap: 6px; }
 .ett-actions button svg { width: 16px; height: 16px; }
@@ -15,23 +140,19 @@
 	border: 2px dashed var(--background-modifier-border); border-radius: var(--radius-m);
 	cursor: pointer; transition: border-color 120ms, background-color 120ms;
 }
-.ett-drop:hover, .ett-drop.is-over { border-color: var(--interactive-accent); background: var(--background-secondary); }
+.ett-drop:hover { border-color: var(--interactive-accent); background: var(--background-secondary); }
 .ett-drop-icon svg { width: 28px; height: 28px; color: var(--text-muted); }
 .ett-drop-title { font-weight: var(--font-semibold); }
+.ett-drop-icon { display: inline-flex; }
 
 .ett-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
 .ett-kpi { padding: 12px 14px; border-radius: var(--radius-m); background: var(--background-secondary); }
+button.ett-kpi { display: block; height: auto; border: 0; box-shadow: none; text-align: left; font-weight: inherit; white-space: normal; }
 .ett-kpi.is-link { cursor: pointer; }
 .ett-kpi.is-link:hover { background: var(--background-modifier-hover); }
+button.ett-kpi:focus-visible { outline: 2px solid var(--interactive-accent); }
 .ett-kpi-value { font-size: 1.6em; font-weight: var(--font-bold); font-variant-numeric: tabular-nums; color: var(--text-normal); }
 .ett-kpi-label { color: var(--text-muted); font-size: var(--font-ui-smaller); }
-
-.ett-filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
-.ett-filter { display: flex; flex-direction: column; gap: 4px; font-size: var(--font-ui-smaller); color: var(--text-muted); }
-.ett-search { flex: 1; min-width: 180px; }
-.ett-search input { width: 100%; }
-
-
 
 .ett-card { padding: 14px; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); min-width: 0; }
 .ett-card-title { font-weight: var(--font-semibold); margin-bottom: 10px; }
@@ -63,26 +184,17 @@
 .ett-tooltip-row { display: flex; align-items: center; gap: 6px; color: var(--text-muted); }
 .ett-tooltip-value { margin-left: auto; color: var(--text-normal); font-variant-numeric: tabular-nums; }
 
-.ett-tree { display: flex; flex-direction: column; }
-.ett-tree-row {
-	display: flex; align-items: center; padding: 4px 8px; border-radius: var(--radius-s); cursor: pointer;
-	padding-left: calc(8px + var(--ett-depth, 0) * 16px);
+/* A category's colour: the only colour that means "which group". */
+.ett-cat-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: none; vertical-align: middle; background-color: var(--ett-cat-color, var(--text-faint)); }
+.ett-setting-category .setting-item-name .ett-cat-dot, .ett-parent-option .ett-cat-dot { margin-right: 8px; }
+.ett-color-choices { display: flex; flex-wrap: wrap; gap: 6px; margin-right: 8px; }
+button.ett-color-choice {
+	width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 0; box-shadow: none; cursor: pointer;
+	background-color: var(--ett-cat-color);
 }
-.ett-tree-row:hover { background: var(--background-modifier-hover); }
-.ett-tree-row.is-selected { background: var(--background-modifier-active-hover); }
-.ett-tree-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ett-tree-count { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+button.ett-color-choice:hover { background-color: var(--ett-cat-color); opacity: 0.85; }
+button.ett-color-choice.is-on { outline: 2px solid var(--text-normal); outline-offset: 2px; }
 
-.ett-table-wrap { overflow-x: auto; }
-.ett-table { width: 100%; border-collapse: collapse; font-size: var(--font-ui-small); }
-.ett-table th { text-align: left; color: var(--text-muted); font-weight: var(--font-medium); padding: 6px 8px; border-bottom: 1px solid var(--background-modifier-border); }
-.ett-table td { padding: 4px 8px; border-bottom: 1px solid var(--background-modifier-border); vertical-align: middle; }
-.ett-nowrap { white-space: nowrap; }
-.ett-from { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ett-subject { min-width: 200px; }
-.ett-cat-select { max-width: 220px; }
-.ett-row-actions { white-space: nowrap; }
-.ett-row-actions button { padding: 4px; }
 .ett-more { margin-top: 10px; }
 
 .ett-modal { width: min(720px, 92vw); }
@@ -91,32 +203,149 @@
 .ett-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .ett-chip { font-size: var(--font-ui-smaller); padding: 2px 10px; border-radius: 999px; height: auto; }
 .ett-chip.is-added { background: var(--interactive-accent); color: var(--text-on-accent); }
+.ett-chip.is-more { background: transparent; box-shadow: none; color: var(--text-muted); }
 .ett-toggle-label { margin: 0 12px 0 6px; font-size: var(--font-ui-smaller); color: var(--text-muted); }
 .ett-preview { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); }
 .ett-preview-title { font-weight: var(--font-semibold); }
 .ett-preview ul { margin: 6px 0; padding-left: 20px; }
 .ett-cat-tree .setting-item-name { display: flex; align-items: center; }
-.ett-cat-tree .ett-setting-nested { padding-left: calc(var(--ett-depth, 0) * 24px); }
 
-/* ── Round 2: layout, panels, charts, management ───────────────────────── */
-.ett-layout { display: grid; grid-template-columns: minmax(200px, 260px) minmax(0, 1fr); gap: 16px; align-items: start; }
-.ett-side { position: sticky; top: 0; }
-.ett-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-@media (max-width: 900px) { .ett-layout { grid-template-columns: 1fr; } .ett-side { position: static; } }
+/* Import window: one screen. A header line, then the builder and the email, each scrolling on its own. */
+.ett-import-preview { width: min(1180px, 96vw); height: 90vh; max-height: 90vh; display: flex; flex-direction: column; overflow: hidden; position: relative; }
+.ett-import-preview .modal-content { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.ett-import-preview .modal-title.ett-import-head { display: flex; align-items: center; gap: 10px; min-width: 0; padding-right: 28px; font-size: var(--font-ui-small); font-weight: var(--font-normal); }
+.ett-import-title { font-weight: var(--font-semibold); }
+.ett-import-nav { display: inline-flex; align-items: center; gap: 2px; color: var(--text-muted); font-size: var(--font-ui-smaller); white-space: nowrap; }
+button.ett-import-task { display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: auto; padding: 2px 10px; border-radius: 999px; font-size: var(--font-ui-smaller); }
+button.ett-import-task:disabled { opacity: 1; cursor: default; }
+.ett-import-task-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 28ch; }
+.ett-import-task-icon { display: inline-flex; color: var(--text-muted); }
+.ett-import-task-icon svg { width: 14px; height: 14px; }
+.ett-import-tools { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; }
+.ett-import-tools .clickable-icon.is-active { color: var(--text-accent); }
+.ett-import-why { position: relative; }
+.ett-import-why-count { position: absolute; top: -2px; right: -4px; min-width: 14px; padding: 0 3px; border-radius: 999px; font-size: 10px; line-height: 14px; text-align: center; color: var(--text-on-accent); background: var(--interactive-accent); }
+.ett-import-main { flex: 1; min-height: 0; container-type: inline-size; }
+.ett-import-grid { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 8px; }
+.ett-import-side { min-height: 0; max-height: 46vh; overflow: auto; }
+@container (min-width: 880px) {
+	.ett-import-grid { grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: minmax(0, 1fr); }
+	.ett-import-side { order: 2; max-height: none; }
+}
+.ett-why-pop { width: min(420px, 90vw); max-height: 60vh; overflow: auto; }
+.ett-why-pop .ett-why { margin: 0; padding: 0; border: 0; max-height: none; }
+.ett-import-pane { display: flex; flex-direction: column; gap: 4px; min-height: 0; }
+.ett-import-pane > .ett-import-body { flex: 1; }
+/* What the task being built does with this email. */
+.ett-import-verdict { display: flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: var(--radius-s); font-size: var(--font-ui-smaller); background: var(--background-secondary); }
+.ett-import-verdict-icon { display: inline-flex; }
+.ett-import-verdict-icon svg { width: 14px; height: 14px; }
+.ett-import-verdict.is-taken .ett-import-verdict-icon { color: var(--color-green); }
+.ett-import-verdict.is-skipped { color: var(--text-muted); }
+.ett-import-verdict.is-skipped .ett-import-verdict-icon { color: var(--color-red); }
+/* "On this email": the builder's verdict, then the email's tags and tasks, on one wrapping line. */
+.ett-onemail { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 4px 8px; border-radius: var(--radius-s); font-size: var(--font-ui-smaller); background: var(--background-secondary); }
+.ett-onemail-verdict { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ett-onemail-verdict.is-taken .ett-import-verdict-icon { color: var(--color-green); }
+.ett-onemail-verdict.is-skipped { color: var(--text-muted); }
+.ett-onemail-verdict.is-skipped .ett-import-verdict-icon { color: var(--color-red); }
+.ett-onemail-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+.ett-onemail-label { color: var(--text-faint); margin-right: 2px; }
+button.ett-onemail-chip {
+	display: inline-flex; align-items: center; gap: 4px; height: auto; max-width: 260px; padding: 1px 7px; border-radius: var(--radius-l);
+	font-size: inherit; box-shadow: none; border: 1px solid var(--background-modifier-border); background: var(--background-primary); color: var(--text-normal); cursor: pointer;
+}
+button.ett-onemail-chip:hover { border-color: var(--interactive-accent); }
+button.ett-onemail-chip.is-tag { border-color: var(--ett-chip-color, var(--background-modifier-border)); }
+button.ett-onemail-chip.is-hand { border-style: dashed; }
+.ett-onemail-icon { display: inline-flex; flex: none; color: var(--ett-chip-color, var(--text-muted)); }
+.ett-onemail-icon svg { width: 12px; height: 12px; }
+.ett-onemail-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ett-onemail-status { flex: none; padding: 0 5px; border-radius: var(--radius-s); background: var(--background-modifier-hover); color: var(--text-muted); }
+.ett-onemail-status.is-open { color: var(--color-blue); }
+.ett-onemail-status.is-waiting { color: var(--color-orange); }
+.ett-onemail-status.is-done { color: var(--color-green); }
+button.ett-onemail-add { width: 20px; height: 20px; padding: 2px; }
+button.ett-onemail-add svg { width: 12px; height: 12px; }
+.ett-builder-idline { margin: -2px 0 4px; padding-left: 2px; font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.ett-import-body mark.ett-hit { cursor: pointer; }
+/* One dot per email in the batch: filled when the task being built takes it. */
+.ett-import-dots { display: inline-flex; align-items: center; gap: 3px; flex-wrap: wrap; max-width: 40vw; }
+button.ett-import-dot { width: 10px; height: 10px; min-height: 0; padding: 0; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--text-faint); background: transparent; cursor: pointer; }
+button.ett-import-dot.is-taken { box-shadow: none; background: var(--interactive-accent); }
+button.ett-import-dot.is-skipped { box-shadow: inset 0 0 0 1.5px var(--text-faint); }
+button.ett-import-dot.is-current { outline: 2px solid var(--text-normal); outline-offset: 1px; }
+.ett-import-body {
+	user-select: text; cursor: text;
+	min-height: 0; overflow: auto; padding: 10px 12px;
+	border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m);
+	background: var(--background-secondary); font-size: var(--font-ui-small);
+}
+/* The email's headers: highlightable like the rest; the labels stay out of a selection. */
+.ett-email-headers {
+	display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px;
+	padding-bottom: 8px; margin-bottom: 10px; border-bottom: 1px solid var(--background-modifier-border);
+}
+.ett-email-header-label { color: var(--text-muted); user-select: none; }
+.ett-email-header-value { overflow-wrap: anywhere; }
+.ett-email-header-value.is-subject { font-weight: var(--font-semibold); }
+.ett-email-plain { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.ett-email-html { overflow-wrap: break-word; line-height: normal; }
+/* "As sent": the email's own colours on a white page, as a mail client shows it in light mode. */
+.ett-email-paper { background-color: #ffffff; color: #000000; padding: 12px 14px; border-radius: var(--radius-s); }
+/* Mail-client defaults; the email's own spacing, sizes and colours are set on each element. */
+.ett-email-html > :first-child { margin-top: 0; }
+.ett-email-html p { margin: 1em 0; }
+.ett-email-html h4, .ett-email-html h5, .ett-email-html h6 { margin: 0.5em 0; }
+.ett-email-html ul, .ett-email-html ol { margin: 0 0 1em; padding-left: 1.5em; }
+.ett-email-html blockquote { margin: 0 0 1em 2px; padding-left: 10px; border-left: 2px solid var(--background-modifier-border); }
+.ett-email-html pre { white-space: pre-wrap; }
+.ett-email-html table { border-collapse: collapse; max-width: 100%; }
+.ett-email-html td, .ett-email-html th { padding: 2px 6px; }
+.ett-email-html .ett-lined, .ett-email-html table.ett-lined td, .ett-email-html table.ett-lined th { border-bottom: 1px solid var(--background-modifier-border); }
+.ett-email-html .ett-email-link { color: var(--text-accent); }
+.ett-email-html .ett-email-image { color: var(--text-faint); font-style: italic; }
+.ett-import-body:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 1px; }
+
+.ett-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; flex: 1 1 auto; min-height: 0; }
+/* The list scrolls on its own, below the header and the charts, so open charts stay in view while
+   you go through it. */
+.ett-main > * { flex: none; }
+.ett-main > .ett-list { flex: 0 1 auto; min-height: min(160px, 40vh); overflow-y: auto; overscroll-behavior: contain; }
 
 .ett-panels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .ett-panel.is-full { grid-column: 1 / -1; }
-@media (max-width: 700px) { .ett-panels { grid-template-columns: 1fr; } }
+@container (max-width: 700px) { .ett-panels { grid-template-columns: 1fr; } }
 .ett-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
 .ett-card-head .ett-card-title { margin-bottom: 0; }
 .ett-chart-note { margin-top: 6px; }
 
-.ett-tree-row { gap: 4px; }
-.ett-tree-tools { display: none; gap: 0; }
-.ett-tree-row:hover .ett-tree-tools { display: inline-flex; }
-.ett-tree-tools button { padding: 2px; height: auto; }
-.ett-tree-tools svg { width: 14px; height: 14px; }
-.ett-tree-hint { margin-top: 8px; }
+/* Tags: grey chips with no colour of their own. Chosen ones turn accent with a tick. */
+.ett-tag-pill {
+	display: inline-flex; align-items: center; gap: 4px; margin: 1px 4px 1px 0; padding: 1px 10px; border-radius: 999px;
+	font-size: var(--font-ui-smaller); line-height: 1.5; white-space: nowrap; color: var(--text-normal);
+	background: var(--background-modifier-hover); border: 1px solid var(--background-modifier-border);
+}
+button.ett-tag-pill { height: auto; box-shadow: none; font-weight: var(--font-normal); cursor: pointer; }
+/* A clickable tag on a row looks like the plain one: these beat Obsidian's own button styles. */
+button.ett-tag-pill.is-link { padding: 1px 10px; background: var(--background-modifier-hover); font-size: var(--font-ui-smaller); line-height: 1.5; }
+button.ett-tag-pill:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 1px; }
+.ett-tag-pill.is-link { cursor: pointer; }
+.ett-tag-pill.is-link:hover, button.ett-tag-pill:hover { background: var(--background-modifier-active-hover); }
+.ett-tag-pill.is-on, button.ett-tag-pill.is-on { background: color-mix(in srgb, var(--interactive-accent) 16%, transparent); border-color: var(--interactive-accent); }
+button.ett-tag-pill.is-on:hover { background: color-mix(in srgb, var(--interactive-accent) 26%, transparent); }
+/* Isolate is on and this tag isn't ticked: still there, but faded. */
+.ett-tag-pill.is-muted { opacity: 0.35; }
+.ett-tag-pill.is-muted:hover, .ett-tag-pill.is-muted:focus-visible { opacity: 0.8; }
+.ett-pill-check { display: inline-flex; color: var(--interactive-accent); }
+.ett-pill-check:empty { display: none; }
+.ett-pill-check svg { width: 13px; height: 13px; }
+.ett-pill-count { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.ett-tag-choices { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; }
+.ett-tag-choices .ett-tag-pill { margin: 0; padding: 3px 12px; font-size: var(--font-ui-small); }
+.ett-tag-choices.is-scroll, .ett-tag-choices.ett-requires-list { max-height: 40vh; overflow-y: auto; align-content: flex-start; }
+.ett-pill-row { margin-top: 4px; }
+.ett-setting-category .setting-item-name { font-weight: var(--font-semibold); }
 
 .ett-crosshair { stroke: var(--text-faint); stroke-width: 1; opacity: 0; }
 .ett-crosshair.is-visible { opacity: 0.6; }
@@ -133,8 +362,6 @@
 	height: 100%; border-radius: 0 4px 4px 0; min-width: 2px;
 	width: var(--ett-bar-width, 0); background-color: var(--ett-bar-color, var(--interactive-accent));
 }
-.ett-status-seg { height: 100%; min-width: 2px; }
-.ett-status-seg:last-child { border-radius: 0 4px 4px 0; }
 .ett-rank-value { color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; font-size: var(--font-ui-smaller); }
 
 .ett-donut-wrap { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
@@ -163,41 +390,22 @@ rect.is-hover { stroke: var(--text-normal); stroke-width: 1.5; }
 .ett-heat-legend > span:last-child { margin-left: 4px; }
 .ett-heat-swatch { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
 
-.ett-cat-cell { min-width: 160px; }
-.ett-cat-chip {
-	display: inline-block; margin: 1px 4px 1px 0; padding: 1px 8px; border-radius: 999px; font-size: var(--font-ui-smaller);
-	border: 1px solid var(--chip-color, var(--background-modifier-border)); color: var(--text-normal); white-space: nowrap;
-}
-.ett-cat-chip.is-uncat { color: var(--text-muted); border-style: dashed; }
-.ett-cat-edit { padding: 2px; vertical-align: middle; }
-.ett-cat-edit svg { width: 14px; height: 14px; }
 
-.ett-parent-list, .ett-picker { display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow-y: auto; min-width: 220px; }
-.ett-picker { max-height: 50vh; margin: 10px 0; }
 .ett-parent-option { display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: var(--font-ui-small); }
-.ett-parent-option .ett-swatch { margin-right: 0; }
-.ett-picker-row { padding-left: calc(var(--ett-depth, 0) * 18px); }
 
 .ett-locked { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 64px 16px; text-align: center; }
 .ett-locked-icon svg { width: 40px; height: 40px; color: var(--text-muted); }
 .ett-error { color: var(--text-error); min-height: 1.4em; margin: 4px 0; }
 
-/* ── Round 3: relationships editor ─────────────────────────────────────── */
-.ett-rel { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 10px 0 16px; }
-@media (max-width: 600px) { .ett-rel { grid-template-columns: 1fr; } }
-.ett-rel-col { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); min-width: 0; }
-.ett-rel-title { font-weight: var(--font-semibold); font-size: var(--font-ui-small); }
-.ett-rel .ett-parent-list { min-width: 0; max-height: 180px; }
-.ett-rel-new { display: flex; gap: 6px; }
+.ett-rel-new { display: flex; gap: 6px; max-width: 320px; }
 .ett-rel-new input { flex: 1; min-width: 0; }
-.ett-parent-option.is-disabled { opacity: 0.45; cursor: not-allowed; }
+.ett-tag-cats { margin: 8px 0 16px; }
+.ett-tag-cats .ett-tag-choices { margin: 0 0 8px; }
+.ett-tag-cats .ett-cat-dot { width: 8px; height: 8px; }
+.ett-requires-list { margin: 0 0 12px; max-height: 160px; }
+.ett-setting-stacked { border-bottom: 0; padding-bottom: 4px; }
 .ett-new-tag { font-size: var(--font-ui-smaller); color: var(--text-accent); margin-left: 4px; }
 
-/* ── Round 4: tasks, signals, recovery key ─────────────────────────────── */
-.ett-task-icon { display: inline-flex; vertical-align: middle; margin-left: 4px; color: var(--text-accent); }
-.ett-task-icon svg { width: 14px; height: 14px; }
-.ett-cat-chip .ett-task-icon svg { width: 12px; height: 12px; }
-.ett-card-title .ett-task-icon { margin: 0 6px 0 0; }
 
 .ett-badge {
 	display: inline-flex; align-items: center; gap: 5px; margin: 1px 4px 1px 0; padding: 1px 8px;
@@ -205,23 +413,16 @@ rect.is-hover { stroke: var(--text-normal); stroke-width: 1.5; }
 	background: var(--background-secondary); color: var(--text-normal); border: 1px solid var(--background-modifier-border);
 }
 .ett-badge-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
-.ett-badge.is-open .ett-badge-dot { background: #ec835a; }
-.ett-badge.is-waiting .ett-badge-dot { background: #fab219; }
-.ett-badge.is-done .ett-badge-dot { background: #0ca30c; }
+.ett-badge.is-open .ett-badge-dot { background: var(--ett-open); }
+.ett-badge.is-waiting .ett-badge-dot { background: var(--ett-waiting); }
+.ett-badge.is-done .ett-badge-dot { background: var(--ett-done); }
 .ett-badge-icon { display: inline-flex; color: var(--text-muted); }
 .ett-badge-icon svg { width: 12px; height: 12px; }
-.ett-signal-cell { min-width: 120px; }
 
-.ett-task-table td { vertical-align: top; }
-.ett-task-table tr.is-selected td { background: var(--background-modifier-hover); }
-.ett-task-name { cursor: pointer; font-weight: var(--font-medium); white-space: nowrap; }
-.ett-task-name:hover span:last-child { text-decoration: underline; }
 .ett-dots { display: inline-flex; gap: 3px; vertical-align: middle; }
 .ett-dot { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--text-faint); }
 .ett-dot.is-reached { background: var(--text-accent); border-color: var(--text-accent); }
 .ett-progress { white-space: nowrap; }
-td.is-overdue .ett-due { border-color: var(--text-error); color: var(--text-error); }
-.ett-task-section { margin: 0 0 8px 12px; padding-left: 12px; border-left: 2px solid var(--background-modifier-border); }
 
 .ett-recovery-key {
 	font-family: var(--font-monospace); font-size: 1.25em; letter-spacing: 0.04em; text-align: center;
@@ -233,3 +434,531 @@ td.is-overdue .ett-due { border-color: var(--text-error); color: var(--text-erro
 .ett-confirm { margin: 10px 0; }
 .ett-link { display: inline-block; margin: 6px 0; font-size: var(--font-ui-small); }
 .ett-warning-text { color: var(--text-warning); }
+
+/* ── Split tasks, task detail and timeline ─────────────────────────────── */
+.ett-clickable { cursor: pointer; color: var(--text-accent); }
+.ett-clickable:hover { text-decoration: underline; }
+.ett-wide-input { width: 100%; min-width: 260px; }
+.ett-note-icon { display: inline-flex; vertical-align: middle; margin-right: 4px; color: var(--text-muted); }
+.ett-note-icon svg { width: 14px; height: 14px; }
+
+/* The expanded task sits in a full-width row under its own row. */
+/* The expanded task: one line of facts, what it tracks, the timeline, notes. Text lines up with the row's title. */
+.ett-task-detail { display: flex; flex-direction: column; gap: 12px; padding-top: 6px; }
+.ett-task-detail .ett-detail-section { margin-top: 0; }
+.ett-task-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.ett-due-wrap { display: inline-flex; align-items: center; gap: 4px; }
+input.ett-due { height: auto; padding: 0 4px; font-size: var(--font-ui-smaller); background: transparent; border: 1px solid transparent; color: var(--text-normal); }
+input.ett-due:hover, input.ett-due:focus { border-color: var(--background-modifier-border); }
+.ett-due-add svg { width: 12px; height: 12px; }
+.ett-tracking { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; max-width: 100%; font-size: var(--font-ui-smaller); color: var(--text-muted); cursor: pointer; }
+.ett-tracking:hover { color: var(--text-normal); }
+.ett-tracking-icon { display: inline-flex; flex: none; }
+.ett-tracking-icon svg { width: 12px; height: 12px; }
+.ett-notes { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.ett-notes .ett-detail-heading { margin-bottom: 0; }
+button.ett-note-add { padding: 2px 0; }
+.ett-note-add svg { width: 13px; height: 13px; }
+.ett-detail-section { margin-top: 14px; }
+.ett-detail-heading { font-weight: var(--font-semibold); font-size: var(--font-ui-small); margin-bottom: 6px; }
+/* A task's status: dot and label, plus a hand when set by you. Opens a menu. */
+button.ett-status-pill {
+	display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border-radius: 999px;
+	background: transparent; box-shadow: none; border: 1px solid var(--background-modifier-border);
+	color: var(--text-normal); font-size: var(--font-ui-smaller); white-space: nowrap; cursor: pointer;
+}
+button.ett-status-pill:hover { background: var(--background-modifier-hover); }
+.ett-status-pill .ett-status-dot { width: 8px; height: 8px; }
+.ett-status-hand { display: inline-flex; color: var(--text-muted); }
+.ett-status-hand svg { width: 12px; height: 12px; }
+/* "More conditions" in the tag and task editors. */
+.ett-advanced { margin: 4px 0 8px; }
+.ett-advanced > summary { cursor: pointer; color: var(--text-muted); font-size: var(--font-ui-small); padding: 6px 0; }
+.ett-note-suggestion { display: flex; align-items: flex-start; gap: 8px; }
+
+/* The timeline, grouped by day. Each entry is a card beside a dot; the rail and the dots share one
+   centre line, and each dot sits level with the middle of its card. The time since the previous email
+   sits on the rail between two dots. The dot and the card's edge take the status after the entry;
+   a status you set by hand is a ring and a dashed card. */
+.ett-tl-day-head {
+	display: flex; align-items: baseline; gap: 8px; margin: 14px 0 6px;
+	font-size: var(--font-ui-smaller); font-weight: var(--font-semibold); letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted);
+}
+.ett-tl-day-head:first-child { margin-top: 0; }
+.ett-tl-day-gap { font-weight: var(--font-normal); letter-spacing: normal; text-transform: none; color: var(--text-faint); }
+.ett-timeline { list-style: none; margin: 0; padding: 0; }
+.ett-tl-item {
+	--ett-tl-color: var(--text-faint); --ett-tl-x: 7px; --ett-tl-gap-y: 8px;
+	--ett-tl-mid: calc(50% + var(--ett-tl-gap-y) / 2);
+	position: relative; padding: var(--ett-tl-gap-y) 0 0 26px;
+}
+.ett-tl-item.has-gap { --ett-tl-gap-y: 24px; }
+.ett-tl-item:first-child { --ett-tl-gap-y: 0px; }
+.ett-tl-item::before {
+	content: ""; position: absolute; left: var(--ett-tl-x); top: 0; bottom: 0; width: 2px; transform: translateX(-50%);
+	background: var(--background-modifier-border);
+}
+.ett-tl-item:first-child::before { top: var(--ett-tl-mid); }
+.ett-tl-item:last-child::before { bottom: auto; height: var(--ett-tl-mid); }
+.ett-tl-item:only-child::before { display: none; }
+.ett-tl-item::after {
+	content: ""; position: absolute; left: var(--ett-tl-x); top: var(--ett-tl-mid); width: 12px; height: 12px; box-sizing: border-box;
+	transform: translate(-50%, -50%); border-radius: 50%; background: var(--ett-tl-color);
+	box-shadow: 0 0 0 3px var(--background-primary-alt);
+}
+.ett-tl-item.is-open { --ett-tl-color: var(--ett-open); }
+.ett-tl-item.is-waiting { --ett-tl-color: var(--ett-waiting); }
+.ett-tl-item.is-done { --ett-tl-color: var(--ett-done); }
+.ett-tl-item.is-manual::after { background: var(--background-primary-alt); border: 2px solid var(--ett-tl-color); }
+/* "+15m", on the rail between the two dots it separates. */
+.ett-tl-gap {
+	position: absolute; top: 0; left: calc(var(--ett-tl-x) + 10px); height: var(--ett-tl-gap-y); line-height: var(--ett-tl-gap-y);
+	font-size: var(--font-ui-smaller); color: var(--text-faint); font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+/* One card per entry: the time first, then only what's new since the entry before. */
+.ett-tl-card {
+	display: flex; align-items: flex-start; gap: 12px; min-width: 0; padding: 7px 10px; font-size: var(--font-ui-small);
+	background: var(--background-primary); border-radius: var(--radius-m);
+	border: 1px solid color-mix(in srgb, var(--ett-tl-color) 45%, var(--background-modifier-border));
+}
+.ett-tl-item.is-manual .ett-tl-card { background: transparent; border-style: dashed; }
+.ett-tl-clock { flex: none; min-width: 4.75em; font-weight: var(--font-semibold); color: var(--text-normal); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ett-tl-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.ett-tl-subject { font-weight: var(--font-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ett-tl-change { flex-direction: row; align-items: center; gap: 6px; color: var(--text-muted); }
+.ett-tl-icon { display: inline-flex; }
+.ett-tl-icon svg { width: 14px; height: 14px; }
+.ett-tl-badges { display: flex; flex-wrap: wrap; gap: 4px; }
+.ett-tl-badges .ett-badge { margin: 0; }
+/* The ⋯ menu only shows while you point at the card; right-click works too. */
+.ett-tl-card .ett-item-actions { align-self: center; }
+.ett-tl-card .ett-row-menu { opacity: 0; }
+.ett-tl-card:hover .ett-row-menu, .ett-tl-card .ett-row-menu:focus-visible { opacity: 1; }
+
+.ett-note-list { display: flex; flex-direction: column; gap: 4px; }
+.ett-note-row { display: flex; align-items: center; gap: 8px; font-size: var(--font-ui-small); }
+.ett-note-row button { padding: 2px; height: auto; }
+.ett-note-missing { color: var(--text-error); font-size: var(--font-ui-smaller); }
+
+
+/* Charts section: collapsed it's one button; open, its body is capped (--ett-charts-max, set from the
+   pane's height) and scrolls, so the list below always keeps most of the pane. */
+.ett-charts { padding: 6px 10px; }
+/* Collapsed, only the box's border goes: same padding and header height, so the toggle never moves.
+   Its chevron turns to show the state. */
+.ett-charts.is-collapsed { border-color: transparent; }
+.ett-charts-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: var(--input-height); }
+.ett-charts:not(.is-collapsed) .ett-charts-head { margin-bottom: 8px; }
+button.ett-charts-toggle {
+	display: inline-flex; align-items: center; gap: 6px; height: auto; padding: 2px 8px 2px 2px; margin: 0 auto 0 -2px;
+	background: transparent; box-shadow: none; border: 0; border-radius: var(--radius-s);
+	color: var(--text-muted); font-size: var(--font-ui-small); font-weight: var(--font-semibold); cursor: pointer;
+}
+button.ett-charts-toggle:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
+button.ett-charts-toggle:focus-visible { outline: 2px solid var(--interactive-accent); }
+.ett-charts-chevron { display: inline-flex; transition: transform 150ms ease; }
+.ett-charts:not(.is-collapsed) .ett-charts-chevron { transform: rotate(90deg); }
+.ett-charts-chevron svg { width: 16px; height: 16px; }
+.ett-charts-controls { display: flex; align-items: center; gap: 6px; }
+.ett-charts-controls select { font-size: var(--font-ui-small); }
+.ett-charts-body { max-height: var(--ett-charts-max, 35vh); overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 8px; }
+.ett-charts .ett-kpis { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px; }
+.ett-charts .ett-kpi { padding: 5px 10px; }
+.ett-charts .ett-kpi-value { font-size: 1.15em; line-height: 1.3; }
+.ett-charts .ett-panels { gap: 8px; }
+.ett-charts .ett-panel { background: var(--background-primary); padding: 8px 10px; }
+.ett-charts .ett-panel .ett-card-head { margin-bottom: 4px; }
+.ett-charts .ett-panel .ett-card-title { font-size: var(--font-ui-small); }
+.ett-charts .ett-panel .ett-card-title[title] { cursor: help; }
+.ett-charts .ett-chart-note { margin: 0 0 4px; }
+.ett-charts .ett-empty { padding: 12px 0; }
+
+/* Tasks */
+/* An email's tasks: the task icon and a dot in the task's status colour. One click opens the task
+   (or, with several, a menu of them). */
+button.ett-task-link {
+	display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 2px; border: 0; border-radius: var(--radius-s);
+	background: transparent; box-shadow: none; color: var(--text-muted); cursor: pointer;
+}
+button.ett-task-link:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
+button.ett-task-link:focus-visible { outline: 2px solid var(--interactive-accent); }
+.ett-task-link-icon { display: inline-flex; }
+.ett-task-link-icon svg { width: 14px; height: 14px; }
+.ett-task-link .ett-status-dot { width: 8px; height: 8px; }
+.ett-subject-link { color: var(--text-normal); }
+.ett-subject-link:hover { color: var(--text-accent); }
+
+/* Email and task lists: one even row per item. Lead icon, two lines of text, then fixed-width
+   columns (status, date, ⋯) so every row lines up. Task timelines reuse the email row. */
+.ett-list { padding: 0; overflow: hidden; }
+.ett-item + .ett-item { border-top: 1px solid var(--background-modifier-border); }
+.ett-item-row { display: flex; align-items: center; gap: 12px; min-height: 58px; padding: 8px 12px; }
+.ett-item-row:hover { background: var(--background-modifier-hover); }
+.ett-task-row > .ett-item-row { cursor: pointer; }
+.ett-item-row:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: -2px; }
+.ett-item-lead { flex: none; width: 16px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-muted); }
+.ett-item-lead svg { width: 14px; height: 14px; }
+/* Email rows: room for the task icon and its dot. */
+.ett-mail-row > .ett-item-lead { width: 28px; justify-content: flex-start; }
+.ett-status-dot { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--text-faint); }
+.ett-status-dot.is-open { background: var(--ett-open); border-color: var(--ett-open); }
+.ett-status-dot.is-waiting { background: var(--ett-waiting); border-color: var(--ett-waiting); }
+.ett-status-dot.is-done { background: var(--ett-done); border-color: var(--ett-done); }
+button.ett-task-toggle { height: 20px; padding: 0; background: transparent; box-shadow: none; border: 0; color: var(--text-muted); cursor: pointer; }
+button.ett-task-toggle:hover { color: var(--text-normal); }
+button.ett-task-toggle:focus-visible { outline: 2px solid var(--interactive-accent); border-radius: var(--radius-s); }
+.ett-item-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.ett-item-title { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.ett-item-text { font-weight: var(--font-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.ett-subject-link { cursor: pointer; }
+/* The meta line never wraps, so rows stay the same height; the sender gives way first. */
+.ett-item-meta { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; min-width: 0; overflow: hidden; font-size: var(--font-ui-smaller); color: var(--text-muted); white-space: nowrap; }
+.ett-item-meta > * { flex: none; }
+.ett-item-meta .ett-tag-pill, .ett-item-meta .ett-badge { margin: 0; }
+.ett-item-meta .ett-tag-pill { padding: 0 8px; }
+.ett-item-meta > .ett-mail-from { flex: 0 1 auto; min-width: 4em; overflow: hidden; text-overflow: ellipsis; }
+.ett-mail-tags { display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 4px; }
+button.ett-tag-edit {
+	display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border-radius: 999px;
+	background: transparent; box-shadow: none; border: 1px dashed var(--background-modifier-border);
+	color: var(--text-faint); font-size: var(--font-ui-smaller); opacity: 0; cursor: pointer;
+}
+button.ett-tag-edit svg { width: 12px; height: 12px; }
+/* Untagged: a faint "+" that stays, rather than a label on every row. */
+button.ett-tag-edit.is-empty { opacity: 0.6; padding: 0 4px; }
+.ett-item-row:hover button.ett-tag-edit, button.ett-tag-edit:focus-visible { opacity: 1; }
+button.ett-tag-edit:hover { color: var(--text-normal); border-color: var(--text-faint); }
+.ett-when { flex: none; width: 5.5em; text-align: right; font-size: var(--font-ui-smaller); color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ett-meta-when { display: none; }
+.ett-item-status { flex: none; width: 6.5em; display: flex; }
+.ett-item-actions { flex: none; width: 24px; display: flex; justify-content: center; }
+.ett-item-actions button.clickable-icon { padding: 2px; height: auto; }
+.ett-item-actions svg { width: 16px; height: 16px; }
+.ett-task-row.is-selected > .ett-item-row { background: var(--background-modifier-hover); }
+.ett-task-row.is-empty .ett-item-text { color: var(--text-muted); }
+.ett-due-text.is-overdue { color: var(--text-error); }
+.ett-task-detail-wrap { padding: 4px 16px 16px 40px; background: var(--background-primary-alt); border-top: 1px solid var(--background-modifier-border); }
+/* On the timeline the email row sits beside its time, without its own padding. */
+@container (max-width: 520px) {
+	.ett-item-row { padding: 8px; gap: 8px; }
+	.ett-task-detail-wrap { padding-left: 12px; padding-right: 12px; }
+}
+/* Phone width: the date column goes, so titles keep their room. Emails show the date in the meta line. */
+@container (max-width: 400px) {
+	.ett-item-row > .ett-when { display: none; }
+	.ett-meta-when { display: inline; }
+}
+
+/* Shown over the pane while an email file is dragged over it: top half imports and previews, bottom half only imports. */
+.workspace-leaf-content[data-type="email-task-tracker-dashboard"] { position: relative; }
+.ett-drop-overlay {
+	position: absolute; inset: 0; z-index: 20; display: none; flex-direction: column; gap: 8px;
+	pointer-events: none; text-align: center; padding: 8px;
+	background: color-mix(in srgb, var(--background-primary) 88%, transparent);
+}
+.ett-is-dropping > .ett-drop-overlay { display: flex; }
+.ett-drop-half {
+	flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 16px;
+	border: 2px dashed var(--background-modifier-border); border-radius: var(--radius-m);
+	opacity: 0.55; transition: opacity 100ms, border-color 100ms, background-color 100ms;
+}
+.ett-drop-half.is-active {
+	opacity: 1; border-color: var(--interactive-accent);
+	background: color-mix(in srgb, var(--interactive-accent) 10%, transparent);
+}
+.ett-drop-overlay .ett-drop-icon svg { width: 32px; height: 32px; color: var(--text-muted); }
+.ett-drop-half.is-active .ett-drop-icon svg { color: var(--interactive-accent); }
+
+/* Import preview: the words filters, task IDs and status phrases picked up. */
+.ett-hit { --ett-hit-color: var(--color-yellow); color: inherit; background-color: color-mix(in srgb, var(--ett-hit-color) 28%, transparent); border-bottom: 2px solid var(--ett-hit-color); border-radius: 2px; padding: 0 1px; }
+.ett-hit-task, .ett-hit-template, .ett-why-swatch.ett-hit-task, .ett-why-swatch.ett-hit-template { --ett-hit-color: var(--interactive-accent); }
+.ett-hit-id, .ett-why-swatch.ett-hit-id { --ett-hit-color: var(--color-cyan); }
+mark.ett-hit-id { background-color: transparent; box-shadow: inset 0 0 0 1px var(--ett-hit-color); }
+.ett-hit-status { --ett-hit-color: var(--ett-done); }
+.ett-why-swatch.ett-hit-status { --ett-hit-color: var(--ett-done); }
+.ett-hit.ett-role-open, .ett-why-chip.ett-role-open { --ett-hit-color: var(--ett-open); }
+.ett-hit.ett-role-waiting, .ett-why-chip.ett-role-waiting { --ett-hit-color: var(--ett-waiting); }
+.ett-hit.ett-role-done, .ett-why-chip.ett-role-done { --ett-hit-color: var(--ett-done); }
+.ett-hit.ett-role-milestone, .ett-why-chip.ett-role-milestone { --ett-hit-color: var(--color-purple); }
+.ett-hit.ett-role-none, .ett-why-chip.ett-role-none { --ett-hit-color: var(--color-red); text-decoration: underline wavy var(--color-red); }
+/* Found, but it didn't apply: a lighter mark. A status phrase in the quoted reply doesn't count. */
+.ett-hit.is-unmatched { background-color: color-mix(in srgb, var(--ett-hit-color) 12%, transparent); border-bottom-style: dashed; }
+.ett-hit.is-not-counted { background-color: transparent; border-bottom-style: dashed; opacity: 0.7; }
+.ett-import-body.has-focus .ett-hit:not(.is-focus) { background-color: transparent; border-bottom-color: transparent; box-shadow: none; text-decoration: none; }
+.ett-hit.is-focus { outline: 2px solid var(--ett-hit-color); outline-offset: 1px; }
+
+.ett-why { margin-bottom: 8px; padding: 6px 10px; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); font-size: var(--font-ui-smaller); max-height: 28vh; overflow: auto; }
+.ett-why > summary { cursor: pointer; color: var(--text-muted); font-weight: var(--font-semibold); }
+.ett-why-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 4px 0; border-top: 1px solid var(--background-modifier-border); }
+.ett-why > summary + .ett-why-row { margin-top: 6px; }
+.ett-why-row.is-focus { background: var(--background-modifier-hover); }
+.ett-why-row.is-blocked .ett-why-note, .ett-why-row.is-partial .ett-why-note { color: var(--text-muted); font-style: italic; }
+.ett-why-swatch { --ett-hit-color: var(--color-yellow); flex: none; width: 10px; height: 10px; border-radius: 2px; background: var(--ett-hit-color); }
+.ett-why-icon { display: inline-flex; color: var(--text-muted); }
+.ett-why-icon svg { width: 14px; height: 14px; }
+.ett-why-name { font-weight: var(--font-semibold); }
+button.ett-why-name { color: var(--text-normal); }
+button.ett-why-name:hover { color: var(--text-accent); text-decoration: underline; }
+.ett-why-note { color: var(--text-normal); }
+.ett-why-terms { display: flex; flex-wrap: wrap; gap: 4px; flex-basis: 100%; padding-left: 18px; }
+button.ett-why-chip { --ett-hit-color: var(--color-yellow); display: inline-flex; align-items: center; gap: 6px; height: auto; padding: 1px 8px; border-radius: 999px; font-size: var(--font-ui-smaller); background: color-mix(in srgb, var(--ett-hit-color) 18%, transparent); box-shadow: inset 0 0 0 1px var(--ett-hit-color); }
+.ett-why-row[data-src^="task"] button.ett-why-chip, .ett-why-row[data-src^="template"] button.ett-why-chip { --ett-hit-color: var(--interactive-accent); }
+.ett-why-row[data-src="ids"] button.ett-why-chip { --ett-hit-color: var(--color-cyan); }
+button.ett-why-chip.is-not-counted { background: transparent; box-shadow: inset 0 0 0 1px var(--background-modifier-border); color: var(--text-muted); }
+button.ett-why-chip.is-decided { font-weight: var(--font-semibold); }
+.ett-why-where { color: var(--text-faint); }
+
+/* Templates in the task list: a header over the tasks they started. */
+.ett-template-row > .ett-item-row { cursor: pointer; }
+.ett-template-row .ett-item-text { font-weight: var(--font-semibold); }
+.ett-template-icon { display: inline-flex; margin-right: 6px; color: var(--text-muted); vertical-align: -2px; }
+.ett-template-icon svg { width: 14px; height: 14px; }
+.ett-task-row.is-in-template > .ett-item-row { padding-left: 24px; }
+.ett-template-note { margin-bottom: 8px; }
+
+/* ── Build a task (import window) ─────────────────────────────────────────── */
+.ett-builder { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); background: var(--background-primary-alt); font-size: var(--font-ui-small); }
+.ett-builder-top { display: flex; align-items: center; gap: 6px; }
+.ett-builder-top select { flex: 0 1 auto; max-width: 40%; }
+.ett-builder-name { flex: 1 1 100px; min-width: 80px; }
+button.ett-builder-perid { flex: none; height: auto; padding: 3px 8px; font-size: var(--font-ui-smaller); color: var(--text-muted); }
+button.ett-builder-perid.is-active { color: var(--text-on-accent); background: var(--interactive-accent); }
+.ett-builder-small { font-size: var(--font-ui-smaller); }
+.ett-builder-buttons { display: flex; align-items: center; gap: 6px; padding-top: 4px; border-top: 1px solid var(--background-modifier-border); }
+.ett-builder-spacer { flex: 1; }
+.ett-builder-counts { padding: 0 8px; border-radius: 999px; font-size: var(--font-ui-smaller); color: var(--text-muted); background: var(--background-modifier-hover); white-space: nowrap; cursor: help; overflow: hidden; text-overflow: ellipsis; }
+.ett-builder-buttons .mod-cta.is-dirty::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 6px; border-radius: 50%; background: var(--color-orange); vertical-align: middle; }
+.ett-builder-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 2px 0; padding: 3px 8px; border-radius: var(--radius-s); font-size: var(--font-ui-smaller); background: color-mix(in srgb, var(--color-yellow) 12%, transparent); }
+.ett-builder-hint-icon { display: inline-flex; color: var(--color-yellow); }
+.ett-builder-hint-icon svg { width: 14px; height: 14px; }
+.ett-builder-type { display: flex; gap: 6px; margin-top: 4px; }
+.ett-builder-type input { flex: 1; min-width: 0; }
+.ett-hidden { display: none; }
+
+/* A section: one line saying what's in it; opened, its contents. The whole thing takes a drop. */
+.ett-brow { border-radius: var(--radius-s); }
+.ett-brow.is-open { background: var(--background-secondary); }
+button.ett-brow-head { display: flex; align-items: center; gap: 8px; width: 100%; height: auto; padding: 4px 6px; border-radius: var(--radius-s); box-shadow: none; background: transparent; font-size: inherit; text-align: left; }
+button.ett-brow-head:hover { background: var(--background-modifier-hover); }
+.ett-builder-step { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 18px; height: 18px; border-radius: 50%; font-size: var(--font-ui-smaller); font-weight: var(--font-semibold); color: var(--text-on-accent); background: var(--color-purple); }
+.ett-brow-title { flex: none; font-weight: var(--font-semibold); }
+.ett-brow-sum { display: flex; flex: 1; align-items: center; gap: 4px 10px; min-width: 0; overflow: hidden; white-space: nowrap; font-size: var(--font-ui-smaller); }
+.ett-brow-chev { display: inline-flex; flex: none; color: var(--text-faint); }
+.ett-brow-chev svg { width: 14px; height: 14px; }
+.ett-brow-body { padding: 2px 8px 8px 32px; }
+.ett-sum-part { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ett-sum-where { color: var(--text-muted); }
+.ett-sum-strip { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; flex: none; }
+.ett-sum-end { margin-left: 4px; color: var(--text-muted); }
+.ett-drop-target.is-over { outline: 2px solid var(--interactive-accent); background: color-mix(in srgb, var(--interactive-accent) 12%, transparent); }
+.is-dragging-text .ett-drop-target { outline: 1px dashed var(--color-purple); }
+
+/* Status dots: Open, Waiting, Done, milestones. */
+.ett-dot { --ett-dot-color: var(--text-faint); display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ett-dot-color); }
+.ett-dot.is-open { --ett-dot-color: var(--ett-open); }
+.ett-dot.is-waiting { --ett-dot-color: var(--ett-waiting); }
+.ett-dot.is-done { --ett-dot-color: var(--ett-done); }
+.ett-dot.is-milestone { --ett-dot-color: var(--color-purple); }
+.ett-dot.is-quiet { opacity: 0.4; }
+.ett-sum-strip .ett-dot { cursor: help; }
+
+/* Conditions as chips: where, the text, how strictly. */
+.ett-tokens { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 4px; }
+.ett-token { --ett-cond-color: var(--text-faint); display: inline-flex; align-items: center; max-width: 100%; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--ett-cond-color); background: color-mix(in srgb, var(--ett-cond-color) 12%, transparent); }
+.ett-token.is-editing { gap: 4px; padding: 2px 6px; border-radius: var(--radius-s); }
+.ett-token.is-editing input { min-width: 60px; font-family: var(--font-monospace); font-size: var(--font-ui-smaller); }
+button.ett-token-main { display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: auto; padding: 1px 4px 1px 8px; border-radius: 999px 0 0 999px; box-shadow: none; background: transparent; font-size: var(--font-ui-smaller); }
+.ett-token-where { color: var(--text-muted); }
+.ett-token-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-monospace); }
+.ett-token-strict { color: var(--text-faint); font-size: 0.9em; }
+.ett-token-import { display: inline-flex; color: var(--text-faint); }
+.ett-token-import svg { width: 12px; height: 12px; }
+button.ett-token-x, button.ett-pchip-x { display: inline-flex; height: auto; padding: 2px; margin-right: 2px; border-radius: 50%; box-shadow: none; background: transparent; color: var(--text-muted); }
+button.ett-token-x svg, button.ett-pchip-x svg { width: 12px; height: 12px; }
+button.ett-token-x:hover, button.ett-pchip-x:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
+.ett-token-eq { color: var(--text-muted); font-weight: var(--font-semibold); }
+.ett-cond-subject { --ett-cond-color: var(--ett-c-subject); }
+.ett-cond-from { --ett-cond-color: var(--ett-c-from); }
+.ett-cond-to { --ett-cond-color: var(--ett-c-to); }
+.ett-cond-body, .ett-cond-field { --ett-cond-color: var(--ett-c-body); }
+.ett-cond-any { --ett-cond-color: var(--ett-c-any); }
+/* Highlights in the email take the colour of the condition that found them. */
+.ett-hit.ett-tone-subject { --ett-hit-color: var(--ett-c-subject); }
+.ett-hit.ett-tone-from { --ett-hit-color: var(--ett-c-from); }
+.ett-hit.ett-tone-to { --ett-hit-color: var(--ett-c-to); }
+.ett-hit.ett-tone-body { --ett-hit-color: var(--ett-c-body); }
+.ett-hit.ett-tone-any { --ett-hit-color: var(--ett-c-any); }
+.ett-sum-part.ett-cond-subject .ett-sum-where, .ett-sum-part.ett-cond-from .ett-sum-where, .ett-sum-part.ett-cond-to .ett-sum-where, .ett-sum-part.ett-cond-body .ett-sum-where, .ett-sum-part.ett-cond-field .ett-sum-where { color: var(--ett-cond-color); }
+
+/* Full condition rows, in Edit task. */
+.ett-conds { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
+.ett-cond { --ett-cond-color: var(--text-faint); display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 6px 4px 8px; border-left: 3px solid var(--ett-cond-color); border-radius: var(--radius-s); background: var(--background-secondary); }
+.ett-cond-where { flex: none; font-size: var(--font-ui-smaller); }
+.ett-cond-text { display: flex; flex: 1 1 200px; align-items: center; gap: 4px; min-width: 0; }
+.ett-cond-text input { flex: 1; min-width: 60px; font-family: var(--font-monospace); font-size: var(--font-ui-smaller); }
+.ett-cond-text input.ett-cond-label { flex: 0 1 35%; }
+.ett-cond-eq { color: var(--text-muted); font-weight: var(--font-semibold); }
+.ett-cond-import { display: inline-flex; color: var(--text-muted); cursor: help; }
+.ett-cond-import svg { width: 14px; height: 14px; }
+.ett-cond-remove { flex: none; }
+.ett-seg { display: inline-flex; flex: none; border-radius: var(--radius-s); box-shadow: inset 0 0 0 1px var(--background-modifier-border); }
+.ett-seg > button { height: auto; padding: 2px 10px; border-radius: 0; box-shadow: none; background: transparent; font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.ett-seg > button:first-child { border-radius: var(--radius-s) 0 0 var(--radius-s); }
+.ett-seg > button:last-child { border-radius: 0 var(--radius-s) var(--radius-s) 0; }
+.ett-seg > button.is-active { color: var(--text-on-accent); background: var(--interactive-accent); }
+
+/* The ID picker: the dropped text in pieces; the label is underlined, the ID boxed. */
+.ett-id-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 2px 0 4px; font-family: var(--font-monospace); }
+.ett-id-token { height: auto; padding: 1px 4px; border-radius: var(--radius-s); box-shadow: none; background: transparent; font-family: inherit; font-size: var(--font-ui-small); color: var(--text-normal); cursor: pointer; }
+span.ett-id-token { cursor: default; }
+.ett-id-token.has-gap { margin-left: 6px; }
+button.ett-id-token:hover { background: var(--background-modifier-hover); }
+.ett-id-token.is-label { box-shadow: inset 0 -2px 0 var(--color-cyan); }
+.ett-id-token.is-id { background: color-mix(in srgb, var(--color-cyan) 22%, transparent); box-shadow: inset 0 0 0 2px var(--color-cyan); font-weight: var(--font-semibold); }
+.ett-id-token.is-dropped { color: var(--text-faint); text-decoration: line-through; }
+.ett-id-token.is-after { color: var(--text-faint); }
+.ett-id-options { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: var(--font-ui-smaller); }
+.ett-id-options select { font-size: var(--font-ui-smaller); }
+.ett-id-examples { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.ett-id-example { padding: 0 6px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--color-cyan); font-family: var(--font-monospace); }
+
+/* Progress: a line per step, then one box to add to any of them. */
+.ett-pline { display: flex; align-items: baseline; gap: 8px; padding: 2px 0; }
+.ett-pline-name { display: inline-flex; flex: none; align-items: center; gap: 6px; width: 84px; font-weight: var(--font-semibold); cursor: help; }
+.ett-pline-chips { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+.ett-pline.is-open { --ett-step-color: var(--ett-open); }
+.ett-pline.is-waiting { --ett-step-color: var(--ett-waiting); }
+.ett-pline.is-done { --ett-step-color: var(--ett-done); }
+.ett-pline.is-milestone { --ett-step-color: var(--color-purple); }
+.ett-pchip { display: inline-flex; align-items: center; gap: 2px; padding: 0 2px 0 8px; border-radius: 999px; font-size: var(--font-ui-smaller); box-shadow: inset 0 0 0 1px var(--ett-step-color); background: color-mix(in srgb, var(--ett-step-color) 12%, transparent); }
+.ett-pchip.is-field { font-family: var(--font-monospace); font-weight: var(--font-semibold); background: color-mix(in srgb, var(--ett-step-color) 26%, transparent); }
+.ett-pchip.is-inherited { box-shadow: inset 0 0 0 1px var(--background-modifier-border); background: transparent; color: var(--text-muted); }
+.ett-padd { display: flex; align-items: center; gap: 4px; margin: 6px 0 2px; }
+.ett-padd select { flex: none; font-size: var(--font-ui-smaller); }
+.ett-padd input { min-width: 0; font-size: var(--font-ui-smaller); font-family: var(--font-monospace); }
+.ett-padd-label { flex: 0 1 80px; }
+.ett-padd-value { flex: 1; }
+.ett-padd-eq { color: var(--text-muted); font-weight: var(--font-semibold); }
+.ett-padd > button { flex: none; height: auto; padding: 2px 10px; font-size: var(--font-ui-smaller); }
+
+/* The bar next to highlighted text. */
+.ett-sel-bar { position: absolute; top: var(--ett-sel-top, 0); left: var(--ett-sel-left, 0); z-index: 20; display: flex; gap: 2px; padding: 3px; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); background: var(--background-primary); box-shadow: var(--shadow-s); }
+button.ett-sel-btn { display: inline-flex; align-items: center; gap: 4px; height: auto; padding: 3px 8px; box-shadow: none; background: transparent; font-size: var(--font-ui-smaller); }
+button.ett-sel-btn:hover { background: var(--background-modifier-hover); }
+.ett-sel-icon { display: inline-flex; color: var(--text-muted); }
+.ett-sel-icon svg { width: 14px; height: 14px; }
+
+/* What the task being built picks up in the email. */
+.ett-hit-draft, .ett-why-swatch.ett-hit-draft { --ett-hit-color: var(--color-purple); }
+.ett-email-html .ett-field-hit { --ett-field-color: var(--ett-c-body); box-shadow: inset 0 0 0 2px var(--ett-field-color); }
+.ett-email-html .ett-field-hit.is-open { --ett-field-color: var(--ett-open); }
+.ett-email-html .ett-field-hit.is-waiting { --ett-field-color: var(--ett-waiting); }
+.ett-email-html .ett-field-hit.is-done { --ett-field-color: var(--ett-done); }
+.ett-email-html .ett-field-hit.is-value { background-color: color-mix(in srgb, var(--ett-field-color) 22%, transparent); }
+
+/* The builder's smaller pieces: closing a box, its links, history buttons, the reach list. */
+.ett-row-close { flex: none; }
+.ett-plinks { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; }
+.ett-builder-buttons .clickable-icon.is-disabled { opacity: 0.3; cursor: default; }
+button.ett-builder-counts { height: auto; box-shadow: none; }
+.ett-reach-pop { width: min(460px, 90vw); max-height: 60vh; overflow: auto; }
+.ett-reach-pop .ett-pop-heading { margin: 8px 2px 4px; }
+.ett-reach-pop .ett-pop-heading:first-child { margin-top: 2px; }
+.ett-reach-list { display: flex; flex-direction: column; }
+.ett-reach-row { display: flex; align-items: baseline; gap: 8px; min-width: 0; padding: 2px 4px; border-radius: var(--radius-s); font-size: var(--font-ui-smaller); }
+button.ett-reach-row { height: auto; box-shadow: none; background: transparent; text-align: left; }
+button.ett-reach-row:hover { background: var(--background-modifier-hover); }
+.ett-reach-mark { display: inline-flex; align-self: center; }
+.ett-reach-mark svg { width: 12px; height: 12px; }
+.ett-reach-row.is-taken .ett-reach-mark { color: var(--color-green); }
+.ett-reach-row.is-skipped { color: var(--text-muted); }
+.ett-reach-row.is-skipped .ett-reach-mark { color: var(--color-red); }
+.ett-reach-date { flex: none; color: var(--text-muted); }
+.ett-reach-subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ett-reach-why { flex: none; margin-left: auto; color: var(--text-faint); font-style: italic; }
+
+/* Round 4: clear buttons, Task | Tag, overlapping highlights, controls in the header. */
+button.ett-clear-btn { flex: none; align-self: center; padding: 2px; color: var(--text-faint); }
+button.ett-clear-btn:hover { color: var(--text-normal); }
+button.ett-clear-btn svg, .ett-clear-icon svg { width: 13px; height: 13px; }
+.ett-clear-icon { display: inline-flex; margin-right: 4px; vertical-align: -2px; }
+.ett-builder-kind { flex: none; }
+.ett-import-tools .clickable-icon.is-disabled { opacity: 0.3; cursor: default; }
+.ett-reach-why-section { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--background-modifier-border); }
+.ett-reach-why-section:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.ett-reach-why-section .ett-why { margin: 0; padding: 0; border: 0; max-height: none; }
+/* A piece of text two things found: the fill from one, a cyan box for a task ID, a dotted line for a second fill. */
+mark.ett-hit.has-id { box-shadow: inset 0 0 0 1px var(--color-cyan); }
+mark.ett-hit.is-multi { border-top: 1px dotted var(--text-muted); }
+.ett-brow-body .ett-tag-choices { margin: 2px 0 4px; }
+
+/* Round 5: sets of conditions, the picker, and a condition's marks standing out. */
+.ett-cgroup.is-boxed { padding: 4px 6px; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); }
+.ett-cgroup-head { display: flex; align-items: center; justify-content: space-between; font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.ett-cgroup-or { margin: 2px 0; text-align: center; font-size: var(--font-ui-smaller); font-weight: var(--font-semibold); color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.ett-sum-or { color: var(--text-faint); font-style: italic; }
+button.ett-picker { flex: none; }
+button.ett-picker.is-active { color: var(--text-on-accent); background: var(--interactive-accent); }
+.ett-import-preview.is-picking .ett-import-body { cursor: crosshair; outline: 2px dashed var(--interactive-accent); outline-offset: -2px; }
+.ett-token-more svg { width: 12px; height: 12px; }
+/* Every highlight shows; pointing at one (or clicking a condition) fades the others while it stands out. */
+mark.ett-hit, .ett-email-html .ett-field-hit { transition: opacity 0.2s ease, background-color 0.2s ease, outline-color 0.2s ease; }
+.ett-import-body.has-term-focus mark.ett-hit:not(.is-focus-term), .ett-import-body.has-term-focus .ett-field-hit:not(.is-focus-term) { opacity: 0.3; }
+mark.ett-hit.is-focus-term { background-color: color-mix(in srgb, var(--ett-hit-color) 50%, transparent); outline: 2px solid var(--ett-hit-color); outline-offset: 1px; }
+mark.ett-hit.is-focus-term.is-flash { animation: ett-flash 0.8s ease-out 2; }
+.ett-email-html .ett-field-hit.is-focus-term { box-shadow: inset 0 0 0 3px var(--ett-field-color); background-color: color-mix(in srgb, var(--ett-field-color) 40%, transparent); }
+.ett-email-html .ett-field-hit.is-focus-term.is-flash { animation: ett-flash-cell 0.8s ease-out 2; }
+/* The name box with its ▾: rename in place, or pick another. */
+.ett-combo { display: flex; flex: 1 1 200px; align-items: center; min-width: 0; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); background: var(--background-modifier-form-field); }
+.ett-combo:focus-within { box-shadow: 0 0 0 2px var(--background-modifier-border-focus); }
+.ett-combo-icon { display: inline-flex; flex: none; padding-left: 8px; color: var(--text-muted); }
+.ett-combo-icon svg { width: 15px; height: 15px; }
+.ett-combo input.ett-builder-name { flex: 1; min-width: 0; border: 0; background: transparent; box-shadow: none; }
+.ett-combo input.ett-builder-name:focus { box-shadow: none; }
+button.ett-combo-arrow { flex: none; height: auto; padding: 4px 8px; border: 0; border-left: 1px solid var(--background-modifier-border); border-radius: 0 var(--radius-m) var(--radius-m) 0; box-shadow: none; background: transparent; color: var(--text-muted); }
+button.ett-combo-arrow:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
+button.ett-combo-arrow svg { width: 14px; height: 14px; }
+.ett-sum-icon { display: inline-flex; color: var(--text-muted); }
+.ett-sum-icon svg { width: 12px; height: 12px; }
+.ett-tag-filter { margin-top: 4px; }
+@keyframes ett-flash { 0% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--ett-hit-color) 60%, transparent); } 100% { box-shadow: 0 0 0 0 transparent; } }
+@keyframes ett-flash-cell { 0% { outline: 6px solid color-mix(in srgb, var(--ett-field-color) 60%, transparent); } 100% { outline: 0 solid transparent; } }
+
+/* Round 6: the dashboard's breadcrumb, the Filter's active set, chips that point at their text. */
+/* The row keeps the bold title's height, so nothing below moves when you drill in or back. */
+.ett-crumbs { display: flex; align-items: center; gap: 4px; min-width: 0; min-height: calc(1.75em + 10px); }
+/* "All emails" is the same text in the same place either way: as the way back, and as the page itself (then with ▾). */
+button.ett-crumb-root, .ett-crumb-text { font-size: 1.15em; font-weight: var(--font-normal); color: var(--text-muted); line-height: 1.25; white-space: nowrap; }
+button.ett-crumb-root { flex: none; height: auto; padding: 4px 6px; margin-left: -6px; border: 1px solid transparent; box-shadow: none; background: transparent; }
+button.ett-crumb-root:hover { color: var(--text-normal); text-decoration: underline; background: transparent; }
+button.ett-scope-btn.is-root { gap: 4px; padding-left: 6px; }
+button.ett-scope-btn.is-root:hover .ett-crumb-text { color: var(--text-normal); }
+.ett-crumb-sep { display: inline-flex; flex: none; color: var(--text-faint); }
+.ett-crumb-sep svg { width: 16px; height: 16px; }
+.ett-crumb-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin: -2px 0 6px 6px; font-size: var(--font-ui-smaller); }
+.ett-cgroup.is-boxed { cursor: pointer; }
+.ett-cgroup.is-boxed.is-active { border-color: var(--interactive-accent); box-shadow: 0 0 0 1px var(--interactive-accent); cursor: default; }
+.ett-cgroup.is-active .ett-cgroup-head { color: var(--text-accent); }
+.ett-pchip.is-linked, .ett-id-example.is-linked { cursor: pointer; }
+.ett-pchip.is-linked:hover, .ett-id-example.is-linked:hover { filter: brightness(1.15); }
+.ett-tag-pill .ett-cat-icon, .ett-sum-part .ett-cat-icon { display: inline-flex; color: var(--ett-cat-color); }
+.ett-tag-pill .ett-cat-icon svg, .ett-sum-part .ett-cat-icon svg { width: 13px; height: 13px; }
+
+/* The eye at the start of a row: does it count in the charts? Like a layer's in an image editor. */
+button.ett-eye {
+	flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin-right: -6px; padding: 0;
+	border: 0; box-shadow: none; background: transparent; color: var(--text-faint); cursor: pointer; border-radius: var(--radius-s);
+}
+button.ett-eye svg { width: 14px; height: 14px; }
+button.ett-eye:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
+button.ett-eye.is-hidden { color: var(--text-muted); }
+button.ett-eye.is-inherited { opacity: 0.45; }
+/* Left out of the charts: the row stays readable, just quieter. */
+.ett-item-row.is-chart-hidden > :not(.ett-eye):not(.ett-item-actions) { opacity: 0.55; }
+button.ett-eye-reset {
+	display: inline-flex; align-items: center; gap: 4px; height: auto; padding: 2px 8px; font-size: var(--font-ui-smaller);
+	color: var(--text-muted); background: transparent; box-shadow: none; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-l); cursor: pointer;
+}
+button.ett-eye-reset:hover { color: var(--text-normal); border-color: var(--interactive-accent); }
+.ett-eye-reset-icon { display: inline-flex; }
+.ett-eye-reset-icon svg { width: 12px; height: 12px; }

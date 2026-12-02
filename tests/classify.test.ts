@@ -1,20 +1,31 @@
 import { describe, expect, it } from "vitest";
-import { allPaths, applyRelationships, classify, findNameClash, hasCycle, longestPaths, pathLabel, subtreeIds, wouldCreateCycle } from "../src/classify/engine";
+import {
+	ALL_KEY,
+	UNTAGGED_KEY,
+	catKey,
+	categoriesOfRecord,
+	changeHandTag,
+	classify,
+	findNameClash,
+	inCategory,
+	inSelectionKey,
+	recordLabel,
+	tagIdsOfKey,
+	tagKey,
+	ungroupedTags,
+	withHandTags,
+} from "../src/classify/engine";
 import { containsTerm, evaluateRule, type MatchInput } from "../src/classify/rules";
-import { deleteCategory, reclassify, removeFromParent } from "../src/store/records";
-import { emptyRule, type Category, type EmailRecord, type Rule } from "../src/types";
+import { deleteTag, reclassify } from "../src/store/records";
+import { newTask } from "../src/classify/tasks";
+import { emptyRule, type Category, type EmailRecord, type Rule, type Tag } from "../src/types";
 
-function cat(id: string, rule: Partial<Rule>, extra: Partial<Category> = {}): Category {
+function tag(id: string, rule: Partial<Rule>, extra: Partial<Tag> = {}): Tag {
 	return {
 		id,
 		name: id,
-		parentIds: [],
-		color: "#888",
 		rule: { ...emptyRule(), ...rule },
-		trackAsTask: false,
-		dateGranularity: "week",
-		statusRules: { done: [], waiting: [], open: [] },
-		milestones: [],
+		requires: [],
 		...extra,
 	};
 }
@@ -34,31 +45,37 @@ function rec(id: string, subject: string, keywords: string[], extra: Partial<Ema
 		date: "2026-11-01T00:00:00.000Z",
 		importedAt: "2026-11-01T00:00:00.000Z",
 		source: "eml",
-		paths: [],
-		manual: false,
+		tags: [],
 		matchedKeywords: [],
 		keywords,
 		statusPhrases: [],
+		taskIds: [],
+		threadKey: "",
+		taskHits: [],
 		...extra,
 	};
 }
 
-// Gaming and Software are groups (no filter of their own); Unity is shared by both.
-const tree = (): Category[] => [
-	cat("Gaming", {}),
-	cat("Software", {}, { trackAsTask: true }),
-	cat("Unity", { anyOf: ["unity"] }, { parentIds: ["Gaming", "Software"] }),
-	cat("80 Level", { anyOf: ["80 level"] }, { parentIds: ["Gaming"] }),
-	cat("Adobe", { anyOf: ["photoshop", "adobe"] }, { parentIds: ["Software"] }),
-	cat("Windows", { anyOf: ["windows"] }, { parentIds: ["Software"] }),
-	cat("Finance", { domains: ["vendor.example.com"] }),
+const tags = (): Tag[] => [
+	tag("Acme", { anyOf: ["acme"] }),
+	tag("Weekly Digest", { anyOf: ["weekly digest"] }),
+	tag("Globex", { anyOf: ["spreadsheet", "globex"] }),
+	tag("Initech", { anyOf: ["initech"] }),
+	tag("Finance", { domains: ["vendor.example.com"] }),
+	tag("Manual", {}),
+];
+
+// Acme is in both Newsletters and Vendors; Finance and Manual are in no category.
+const categories = (): Category[] => [
+	{ id: "Newsletters", name: "Newsletters", color: "#111", tagIds: ["Acme", "Weekly Digest"] },
+	{ id: "Vendors", name: "Vendors", color: "#222", tagIds: ["Acme", "Globex", "Initech"] },
 ];
 
 describe("containsTerm", () => {
 	it("matches whole words and phrases, case-insensitively", () => {
-		expect(containsTerm("New Unity release!", "unity")).toBe(true);
-		expect(containsTerm("community", "unity")).toBe(false);
-		expect(containsTerm("80\n  Level article", "80 level")).toBe(true);
+		expect(containsTerm("New Acme release!", "acme")).toBe(true);
+		expect(containsTerm("community", "acme")).toBe(false);
+		expect(containsTerm("Weekly\n  Digest article", "weekly digest")).toBe(true);
 		expect(containsTerm("c++ build", "c++")).toBe(true);
 	});
 });
@@ -80,8 +97,8 @@ describe("evaluateRule", () => {
 	});
 
 	it("excludes on noneOf and never matches an empty rule", () => {
-		const rule = { ...emptyRule(), anyOf: ["unity"], noneOf: ["newsletter"] };
-		expect(evaluateRule(rule, input("Unity newsletter")).matched).toBe(false);
+		const rule = { ...emptyRule(), anyOf: ["acme"], noneOf: ["newsletter"] };
+		expect(evaluateRule(rule, input("Acme newsletter")).matched).toBe(false);
 		expect(evaluateRule({ ...emptyRule(), noneOf: ["x"] }, input("anything")).matched).toBe(false);
 	});
 
@@ -92,130 +109,127 @@ describe("evaluateRule", () => {
 	});
 });
 
-describe("classify with shared sub-categories", () => {
-	it("counts a shared sub-category under every parent", () => {
-		const cats = tree();
-		const r = classify(cats, input("Unity 6 is out"));
-		expect(r.paths.map((p) => pathLabel(cats, p)).sort()).toEqual(["Gaming › Unity", "Software › Unity"]);
+describe("classify", () => {
+	it("checks every tag on its own, so an email can get several", () => {
+		const r = classify(tags(), input("Spreadsheet invoice", "", "billing@vendor.example.com"));
+		expect(r.tags.sort()).toEqual(["Finance", "Globex"]);
+		expect(r.matchedKeywords).toContain("spreadsheet");
 	});
 
-	it("lets an email sit in several unrelated categories", () => {
-		const cats = tree();
-		const r = classify(cats, input("Photoshop invoice", "", "billing@vendor.example.com"));
-		expect(r.paths.map((p) => pathLabel(cats, p)).sort()).toEqual(["Finance", "Software › Adobe"]);
-	});
-
-	it("blocks a route when the parent has its own filter and it fails", () => {
-		const cats = tree().map((c) => (c.id === "Software" ? { ...c, rule: { ...c.rule, domains: ["software.example.com"] } } : c));
-		const r = classify(cats, input("Unity 6 is out", "", "news@other.example.com"));
-		expect(r.paths.map((p) => pathLabel(cats, p))).toEqual(["Gaming › Unity"]);
-		const viaVendor = classify(cats, input("Unity 6 is out", "", "a@software.example.com"));
-		expect(viaVendor.paths.map((p) => pathLabel(cats, p)).sort()).toEqual(["Gaming › Unity", "Software › Unity"]);
-	});
-
-	it("a group with no filter never matches on its own", () => {
-		expect(classify(tree(), input("Gaming Software")).paths).toEqual([]);
-	});
-
-	it("keeps only the longest route when parent and child both match", () => {
-		const cats = tree().map((c) => (c.id === "Gaming" ? { ...c, rule: { ...c.rule, anyOf: ["game", "unity"] } } : c));
-		const r = classify(cats, input("Unity game jam"));
-		expect(r.paths).toContainEqual(["Gaming", "Unity"]);
-		expect(r.paths).not.toContainEqual(["Gaming"]);
-	});
-
-	it("survives a cycle in saved data", () => {
-		const cats = [cat("A", { anyOf: ["x"] }, { parentIds: ["B"] }), cat("B", { anyOf: ["x"] }, { parentIds: ["A"] }), cat("Top", { anyOf: ["x"] })];
-		expect(classify(cats, input("x")).paths).toEqual([["Top"]]);
+	it("a tag with no filter never matches on its own", () => {
+		expect(classify(tags(), input("Manual")).tags).toEqual([]);
 	});
 
 	it("returns nothing when nothing matches", () => {
-		expect(classify(tree(), input("Lunch on Friday?")).paths).toEqual([]);
+		expect(classify(tags(), input("Lunch on Friday?")).tags).toEqual([]);
+	});
+
+	it("only applies a tag with “only when also tagged” when the email has one of those tags", () => {
+		const t = [tag("Helpdesk", { domains: ["helpdesk.example.com"] }), tag("Sync", { anyOf: ["sync"] }, { requires: ["Helpdesk"] })];
+		expect(classify(t, input("Sync error", "", "x@other.example.com")).tags).toEqual([]);
+		expect(classify(t, input("Sync error", "", "x@helpdesk.example.com")).tags.sort()).toEqual(["Helpdesk", "Sync"]);
+	});
+
+	it("needs only one of several required tags, follows chains and survives loops", () => {
+		const t = [
+			tag("A", { anyOf: ["a"] }),
+			tag("B", { anyOf: ["b"] }),
+			tag("Either", { anyOf: ["x"] }, { requires: ["A", "B"] }),
+			tag("Chain", { anyOf: ["x"] }, { requires: ["Either"] }),
+			tag("Loop1", { anyOf: ["x"] }, { requires: ["Loop2"] }),
+			tag("Loop2", { anyOf: ["x"] }, { requires: ["Loop1"] }),
+		];
+		expect(classify(t, input("b x")).tags.sort()).toEqual(["B", "Chain", "Either", "Loop1", "Loop2"]);
+		expect(classify(t, input("x")).tags.sort()).toEqual(["Loop1", "Loop2"]);
+		expect(classify(t, input("x")).matchedKeywords).toEqual(["x"]);
 	});
 });
 
-describe("tree helpers", () => {
-	it("lists every placement", () => {
-		const cats = tree();
-		const labels = allPaths(cats).map((p) => pathLabel(cats, p));
-		expect(labels).toContain("Gaming › Unity");
-		expect(labels).toContain("Software › Unity");
-		// Finance, Gaming (+Unity, 80 Level), Software (+Unity, Adobe, Windows)
-		expect(labels).toHaveLength(8);
+describe("categories and selection keys", () => {
+	it("puts an email in every category that holds one of its tags", () => {
+		const r = rec("1", "Acme", [], { tags: ["Acme"] });
+		expect(categoriesOfRecord(categories(), r).map((c) => c.id)).toEqual(["Newsletters", "Vendors"]);
+		expect(inCategory(rec("2", "", [], { tags: ["Finance"] }), categories()[0])).toBe(false);
 	});
 
-	it("finds subtrees and prevents cycles", () => {
-		const cats = tree();
-		expect([...subtreeIds(cats, "Software")].sort()).toEqual(["Adobe", "Software", "Unity", "Windows"]);
-		expect(wouldCreateCycle(cats, "Software", ["Unity"])).toBe(true);
-		expect(wouldCreateCycle(cats, "Unity", ["Finance"])).toBe(false);
+	it("lists tags that are in no category", () => {
+		expect(ungroupedTags(tags(), categories()).map((t) => t.id)).toEqual(["Finance", "Manual"]);
 	});
 
-	it("drops prefix paths", () => {
-		expect(longestPaths([["a"], ["a", "b"], ["c"], ["a", "b"]])).toEqual([["a", "b"], ["c"]]);
+	it("matches records to sidebar selections", () => {
+		const cats = categories();
+		const acme = rec("1", "Acme", [], { tags: ["Acme"] });
+		const none = rec("2", "Lunch", []);
+		expect(inSelectionKey(acme, ALL_KEY, cats)).toBe(true);
+		expect(inSelectionKey(acme, catKey("Newsletters"), cats)).toBe(true);
+		expect(inSelectionKey(acme, tagKey("Globex"), cats)).toBe(false);
+		expect(inSelectionKey(none, UNTAGGED_KEY, cats)).toBe(true);
+		expect(inSelectionKey(acme, UNTAGGED_KEY, cats)).toBe(false);
+		expect([...tagIdsOfKey(catKey("Vendors"), cats)!]).toEqual(["Acme", "Globex", "Initech"]);
+		expect(tagIdsOfKey(ALL_KEY, cats)).toBeNull();
+	});
+
+	it("labels records by tag name", () => {
+		expect(recordLabel(tags(), rec("1", "", [], { tags: ["Initech", "Globex"] }))).toBe("Globex, Initech");
+		expect(recordLabel(tags(), rec("2", "", []))).toBe("Untagged");
+	});
+
+	it("finds name clashes among items of one kind, ignoring case", () => {
+		expect(findNameClash(tags(), "new", " acme ")?.id).toBe("Acme");
+		expect(findNameClash(tags(), "Acme", "Acme")).toBeNull();
+		expect(findNameClash(categories(), "new", "Hardware")).toBeNull();
 	});
 });
 
 describe("reclassify", () => {
-	it("uses stored subject and keywords, and leaves manual records alone", () => {
-		const cats = tree();
-		const records = [rec("1", "Hello", ["windows", "update"]), rec("2", "Hello", ["lunch"]), rec("3", "Unity", [], { manual: true })];
-		expect(reclassify(records, cats)).toBe(1);
-		expect(records[0].paths).toEqual([["Software", "Windows"]]);
-		expect(records[2].paths).toEqual([]);
-	});
-});
-
-describe("deleting and detaching", () => {
-	it("deleting a parent moves orphaned children up and strips it from records", () => {
-		const records = [rec("1", "Unity", [], { paths: [["Gaming", "Unity"], ["Gaming", "80 Level"]] })];
-		const cats = deleteCategory(tree(), records, "Gaming");
-		expect(cats.find((c) => c.id === "Unity")!.parentIds).toEqual(["Software"]);
-		expect(cats.find((c) => c.id === "80 Level")!.parentIds).toEqual([]);
-		expect(records[0].paths).toEqual([["Unity"], ["80 Level"]]);
+	it("uses stored subject and keywords, and keeps tags put on or taken off by hand", () => {
+		const records = [
+			rec("1", "Hello", ["initech", "update"]),
+			rec("2", "Hello", ["lunch"]),
+			rec("3", "Acme", [], { tagsRemoved: ["Acme"] }),
+			rec("4", "Hello", ["initech"], { tags: ["Finance"], tagsAdded: ["Finance"] }),
+		];
+		expect(reclassify(records, tags())).toBe(2);
+		expect(records[0].tags).toEqual(["Initech"]);
+		// Taken off by hand: its filter matches, but it stays off.
+		expect(records[2].tags).toEqual([]);
+		// Put on by hand: it stays, and the filters still add the rest.
+		expect([...records[3].tags].sort()).toEqual(["Finance", "Initech"]);
 	});
 
-	it("removing one placement keeps the others", () => {
-		const records = [rec("1", "Unity", [], { paths: [["Gaming", "Unity"], ["Software", "Unity"]] })];
-		const cats = removeFromParent(tree(), records, "Unity", "Gaming");
-		expect(cats.find((c) => c.id === "Unity")!.parentIds).toEqual(["Software"]);
-		expect(records[0].paths).toEqual([["Gaming"], ["Software", "Unity"]]);
-		reclassify(records, cats);
-		expect(records[0].paths).toEqual([["Software", "Unity"]]);
+	it("puts a tag on by hand, takes one off, and undoing either just clears it", () => {
+		const r = rec("1", "Hello", ["initech"], { tags: ["Initech"] });
+		changeHandTag(r, "Finance", true);
+		expect(r).toMatchObject({ tags: ["Initech", "Finance"], tagsAdded: ["Finance"] });
+		changeHandTag(r, "Initech", false);
+		expect(r).toMatchObject({ tags: ["Finance"], tagsRemoved: ["Initech"] });
+		reclassify([r], tags());
+		expect(r.tags).toEqual(["Finance"]);
+		changeHandTag(r, "Initech", true);
+		changeHandTag(r, "Finance", false);
+		expect(r.tags).toEqual(["Initech"]);
+		expect(r.tagsAdded).toBeUndefined();
+		expect(r.tagsRemoved).toBeUndefined();
+		expect(withHandTags({ tagsAdded: ["A"], tagsRemoved: ["B"] }, ["B", "C"])).toEqual(["C", "A"]);
 	});
-});
 
-describe("re-running keeps body matches", () => {
 	it("uses matched keywords even when they aren't among the stored top keywords", () => {
-		const cats = tree();
-		const r = rec("1", "Quick question", ["question"], { paths: [["Software", "Windows"]], matchedKeywords: ["windows"] });
-		expect(reclassify([r], cats)).toBe(0);
-		expect(r.paths).toEqual([["Software", "Windows"]]);
+		const r = rec("1", "Quick question", ["question"], { tags: ["Initech"], matchedKeywords: ["initech"] });
+		expect(reclassify([r], tags())).toBe(0);
+		expect(r.tags).toEqual(["Initech"]);
 	});
 });
 
-describe("applyRelationships", () => {
-	it("adds children while keeping their other parents, and removes unticked ones", () => {
-		const base = tree();
-		// Edit Gaming: keep 80 Level, drop Unity, adopt Windows.
-		const next = applyRelationships(base, "Gaming", [], ["80 Level", "Windows"]);
-		const parents = (id: string) => next.find((c) => c.id === id)!.parentIds;
-		expect(parents("Windows").sort()).toEqual(["Gaming", "Software"]);
-		expect(parents("Unity")).toEqual(["Software"]);
-		expect(parents("80 Level")).toEqual(["Gaming"]);
-		expect(hasCycle(next)).toBe(false);
-	});
-
-	it("sets parents and detects loops", () => {
-		const next = applyRelationships(tree(), "Gaming", ["Unity"], ["Unity"]);
-		expect(hasCycle(next)).toBe(true);
-		expect(hasCycle(tree())).toBe(false);
-	});
-
-	it("finds name clashes at the same level only", () => {
-		const cats = [...tree(), cat("x1", {}, { name: "unity", parentIds: ["Gaming"] }), cat("x2", {}, { name: "Gaming" })];
-		expect(findNameClash(cats, ["x1"])?.[1].id).toBe("Unity");
-		expect(findNameClash(cats, ["x2"])?.[1].id).toBe("Gaming");
-		expect(findNameClash(tree(), ["Adobe", "Windows"])).toBeNull();
+describe("deleteTag", () => {
+	it("removes the tag from emails, tasks, categories and other tags' requirements", () => {
+		const t = [...tags(), tag("Needs", { anyOf: ["x"] }, { requires: ["Acme", "Globex"] })];
+		const records = [rec("1", "Acme", [], { tags: ["Acme", "Globex"] })];
+		const tasks = [{ ...newTask("Licence"), tags: ["Acme", "Initech"] }];
+		const next = deleteTag(t, categories(), records, "Acme", tasks);
+		expect(next.tags.map((x) => x.id)).not.toContain("Acme");
+		expect(next.tags.find((x) => x.id === "Needs")!.requires).toEqual(["Globex"]);
+		expect(next.categories.map((c) => c.tagIds)).toEqual([["Weekly Digest"], ["Globex", "Initech"]]);
+		expect(records[0].tags).toEqual(["Globex"]);
+		expect(tasks[0].tags).toEqual(["Initech"]);
 	});
 });

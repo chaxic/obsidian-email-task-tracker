@@ -1,29 +1,38 @@
-import type { Category, EmailRecord } from "../types";
-import { recordLabel } from "../classify/engine";
-import { signalFor, rulesOf, taskState, tasksOf } from "../classify/tasks";
+import type { Category, EmailRecord, Tag, Task, TaskSettings } from "../types";
+import { defaultTaskSettings } from "../types";
+import { categoriesOfRecord, tagsOfRecord } from "../classify/engine";
+import { buildTaskIndex, rulesFor, signalFor } from "../classify/tasks";
 
-const COLUMNS = ["date", "category", "from", "subject", "signal", "task_status", "matched_keywords", "message_id"];
+const COLUMNS = ["date", "tags", "categories", "from", "subject", "task", "task_status", "signal", "matched_keywords", "message_id"];
 
-export function toCsv(records: EmailRecord[], categories: Category[]): string {
-	const states = new Map(categories.filter((c) => c.trackAsTask).map((c) => [c.id, taskState(c, records)]));
-	const rows = records.map((r) => [
-		r.date,
-		recordLabel(categories, r),
-		r.from,
-		r.subject ?? "",
-		tasksOf(categories, r)
-			.map((t) => {
-				const sig = signalFor(r, rulesOf(t));
-				return sig ? `${t.name}: ${sig.status} (${sig.phrase})` : "";
-			})
-			.filter(Boolean)
-			.join("; "),
-		tasksOf(categories, r)
-			.map((t) => `${t.name}: ${states.get(t.id)?.status ?? ""}`)
-			.join("; "),
-		r.matchedKeywords.join("; "),
-		r.messageId ?? "",
-	]);
+export function toCsv(
+	records: EmailRecord[],
+	tags: Tag[],
+	categories: Category[],
+	tasks: Task[] = [],
+	settings: TaskSettings = defaultTaskSettings(),
+): string {
+	const index = buildTaskIndex(tasks, records, settings);
+	const rows = records.map((r) => {
+		const mine = index.ofRecord.get(r.id) ?? [];
+		const sig = mine.length ? signalFor(r, rulesFor(mine[0].effective, settings), mine[0].effective.statusFields) : null;
+		return [
+			r.date,
+			tagsOfRecord(tags, r)
+				.map((t) => t.name)
+				.join("; "),
+			categoriesOfRecord(categories, r)
+				.map((c) => c.name)
+				.join("; "),
+			r.from,
+			r.subject ?? "",
+			mine.map((t) => t.title).join("; "),
+			mine.map((t) => (mine.length > 1 ? `${t.title}: ${t.state.status}` : t.state.status)).join("; "),
+			sig ? `${sig.status} (${sig.phrase})` : "",
+			r.matchedKeywords.join("; "),
+			r.messageId ?? "",
+		];
+	});
 	return [COLUMNS, ...rows].map((row) => row.map(cell).join(",")).join("\r\n");
 }
 

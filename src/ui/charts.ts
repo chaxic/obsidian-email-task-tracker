@@ -59,7 +59,7 @@ export function emptyState(container: HTMLElement, text = "No emails in this per
 export function overlapNote(container: HTMLElement): void {
 	container.createDiv({
 		cls: "ett-muted ett-chart-note",
-		text: "Some emails are in more than one category, so the parts can add up to more than the total.",
+		text: "Some emails have more than one tag or category, so the parts can add up to more than the total.",
 	});
 }
 
